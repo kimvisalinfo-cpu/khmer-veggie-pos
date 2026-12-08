@@ -6519,6 +6519,7 @@ img {
       <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
         <button id="inv-dl-png" type="button" class="btn btn-sm btn-primary" style="flex:1;">📥 ទាញយក PNG</button>
         <button id="inv-copy-txt" type="button" class="btn btn-sm btn-outline" style="flex:1;">📋 ចម្លងអត្ថបទ</button>
+        <button id="inv-edit-btn" type="button" class="btn btn-sm btn-soft-amber">✏️ កែវិក្កយបត្រ</button>
       </div>
 
       <div style="display:flex; flex-wrap:wrap; gap:7px; margin-bottom:10px; align-items:center; background:var(--surface-alt); padding:8px; border-radius:10px; border:1px solid var(--border);">
@@ -6572,6 +6573,10 @@ img {
         U.copyText(C.buildInvoiceText(sale));
       });
 
+      box.querySelector('#inv-edit-btn').addEventListener('click', () => {
+        openEditInvoiceModal(sale.id);
+      });
+
       box.querySelector('#inv-print').addEventListener('click', () => {
         U.printInvoice(sale, selectedPaper, canvas);
       });
@@ -6616,6 +6621,329 @@ img {
         }
       });
     });
+  }
+
+  // Edit Existing Invoice: change item quantities, edit unit prices, remove or add new items (100% stock-safe!)
+  function openEditInvoiceModal(saleId) {
+    const state = S.getState();
+    const sale = state.sales.find(x => x.id === saleId);
+    if (!sale) return;
+
+    // Original quantities by vegId so we know exact max available stock = currentStock + origQty
+    const origQtyByVeg = {};
+    (sale.items || []).forEach(it => {
+      if (it.vegId) {
+        origQtyByVeg[it.vegId] = U.roundQty((origQtyByVeg[it.vegId] || 0) + U.roundQty(it.qty));
+      }
+    });
+
+    let draftPriceType = sale.priceType || 'wholesale';
+    let draftCusName = sale.customerName || '';
+    let draftCusContact = sale.customerContact || '';
+    let draftCusLoc = sale.customerLocation || '';
+    let draftItems = (sale.items || []).map(it => ({
+      vegId: it.vegId,
+      name: it.name,
+      unit: it.unit || '',
+      qty: U.roundQty(it.qty),
+      unitPrice: U.parsePrice(it.unitPrice)
+    }));
+
+    function getMaxForVeg(vegId) {
+      const veg = state.vegetables.find(v => v.id === vegId);
+      const curStock = veg ? U.roundQty(veg.stock) : 0;
+      const origQ = origQtyByVeg[vegId] || 0;
+      return U.roundQty(curStock + origQ);
+    }
+
+    function getTierPrice(veg) {
+      return draftPriceType === 'wholesale'
+        ? U.parsePrice(veg.wholesalePrice)
+        : U.parsePrice(veg.retailPrice);
+    }
+
+    function renderEditModal() {
+      const grandTotal = draftItems.reduce((sum, it) => sum + Math.round(it.qty * it.unitPrice), 0);
+      const oldPaid = U.parsePrice(sale.paid);
+      const nextPaid = Math.min(oldPaid, grandTotal);
+      const nextBal = Math.max(0, grandTotal - nextPaid);
+
+      const itemsHtml = draftItems.length === 0
+        ? `<div class="empty-state" style="padding:14px;">មិនទាន់មានទំនិញក្នុងវិក្កយបត្រទេ — សូមបន្ថែមទំនិញខាងក្រោម</div>`
+        : draftItems.map((it, idx) => {
+          const maxQ = it.vegId ? getMaxForVeg(it.vegId) : 999999;
+          const sub = Math.round(it.qty * it.unitPrice);
+          return `
+            <div class="cart-item" style="margin-bottom:8px;">
+              <div class="cart-item-top">
+                <div style="font-weight:700; font-size:14px;">
+                  ${idx + 1}. ${U.escapeHtml(it.name)}
+                  <span style="font-size:11.5px; color:var(--text-muted); font-weight:600;">(អតិបរមា ${U.formatQty(maxQ)} ${U.escapeHtml(it.unit)})</span>
+                </div>
+                <button type="button" class="btn btn-xs btn-soft-danger" data-ei-del="${idx}">✕</button>
+              </div>
+              <div class="cart-item-controls">
+                <div class="qty-stepper">
+                  <button type="button" class="btn btn-outline" data-ei-dec="${idx}">−</button>
+                  <input type="number" inputmode="decimal" step="any" min="0" max="${maxQ}" class="input qty-input-sm" data-ei-qty="${idx}" value="${U.roundQty(it.qty)}">
+                  <button type="button" class="btn btn-outline" data-ei-inc="${idx}" ${it.qty >= maxQ ? 'disabled' : ''}>+</button>
+                </div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-muted); text-align:right; line-height:1.2;">តម្លៃរាយ (៛)</div>
+                  <input type="number" inputmode="numeric" step="any" min="0" class="input bargain-input" data-ei-price="${idx}" value="${U.parsePrice(it.unitPrice)}">
+                </div>
+                <div style="text-align:right; min-width:80px;">
+                  <div style="font-size:11px; color:var(--text-muted); line-height:1.2;">សរុប</div>
+                  <strong style="font-size:13.5px; color:var(--primary);" data-ei-sub="${idx}">${U.formatRiel(sub)}</strong>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+      // Add-item dropdown showing vegetables that still have available stock to add
+      const addableVegs = state.vegetables.filter(v => {
+        const maxQ = getMaxForVeg(v.id);
+        const alreadyInDraft = draftItems
+          .filter(x => x.vegId === v.id)
+          .reduce((s, x) => U.roundQty(s + x.qty), 0);
+        return U.roundQty(maxQ - alreadyInDraft) > 0;
+      });
+
+      const addVegOpts = addableVegs.length === 0
+        ? `<option value="">-- គ្មានបន្លែនៅសល់ស្តុកបន្ថែមទេ --</option>`
+        : addableVegs.map(v => {
+          const maxQ = getMaxForVeg(v.id);
+          const already = draftItems.filter(x => x.vegId === v.id).reduce((s, x) => U.roundQty(s + x.qty), 0);
+          const rem = U.roundQty(maxQ - already);
+          return `<option value="${v.id}">${U.escapeHtml(v.emoji || '🥬')} ${U.escapeHtml(v.name)} — ${U.formatRiel(getTierPrice(v))} (អាចថែម ${U.formatQty(rem)} ${U.escapeHtml(v.unit)})</option>`;
+        }).join('');
+
+      U.openModal(`
+        <div class="modal-header">
+          <h3 class="modal-title">✏️ កែវិក្កយបត្រ ${U.escapeHtml(sale.invoiceNo || sale.id)}</h3>
+          <button type="button" class="modal-close" data-close-modal>✕</button>
+        </div>
+
+        <div class="form-grid form-grid-2" style="gap:8px; margin-bottom:10px;">
+          <div class="form-group">
+            <label class="form-label" for="ei-cus-name">ឈ្មោះអតិថិជន</label>
+            <input id="ei-cus-name" class="input" type="text" style="min-height:38px;" value="${U.escapeHtml(draftCusName)}">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="ei-cus-contact">ទំនាក់ទំនង</label>
+            <input id="ei-cus-contact" class="input" type="text" style="min-height:38px;" value="${U.escapeHtml(draftCusContact)}">
+          </div>
+        </div>
+
+        <!-- Add New Item to Invoice -->
+        <div style="background:var(--primary-soft); border:1px solid #bbf7d0; border-radius:12px; padding:10px; margin-bottom:10px;">
+          <div style="font-size:13px; font-weight:800; color:var(--primary-dark); margin-bottom:6px;">➕ បន្ថែមទំនិញថ្មីចូលវិក្កយបត្រ</div>
+          <div class="input-row" style="margin-bottom:6px;">
+            <select id="ei-add-veg" class="select" style="min-height:38px; font-size:13.5px;">${addVegOpts}</select>
+          </div>
+          <div class="input-row">
+            <input id="ei-add-qty" type="number" inputmode="decimal" step="any" min="0" class="input" style="min-height:38px;" value="1" placeholder="ចំនួន...">
+            <button id="ei-add-btn" type="button" class="btn btn-sm btn-primary" style="white-space:nowrap;" ${addableVegs.length === 0 ? 'disabled' : ''}>+ បន្ថែមទំនិញ</button>
+          </div>
+        </div>
+
+        <!-- Invoice Items List -->
+        <div style="font-weight:800; font-size:13.5px; margin-bottom:6px;">🛒 ទំនិញក្នុងវិក្កយបត្រ (${draftItems.length} មុខ)</div>
+        <div>${itemsHtml}</div>
+
+        <!-- Totals Summary -->
+        <div class="cart-total-bar" style="margin:10px 0 6px; padding:10px 12px;">
+          <div style="font-size:12.5px;">
+            <div>បានបង់រួច: <strong style="color:var(--primary);">${U.formatRiel(nextPaid)}</strong></div>
+            <div>នៅជំពាក់ថ្មី: <strong id="ei-bal-preview" style="color:${nextBal > 0 ? 'var(--danger)' : 'var(--primary)'};">${U.formatRiel(nextBal)}</strong></div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:11.5px; color:var(--text-muted); font-weight:700;">សរុបថ្មី</div>
+            <div id="ei-grand-total" style="font-size:20px; font-weight:800; color:var(--primary);">${U.formatRiel(grandTotal)}</div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>បោះបង់</button>
+          <button id="ei-save-btn" type="button" class="btn btn-primary" ${draftItems.length === 0 ? 'disabled' : ''}>💾 រក្សាទុកវិក្កយបត្រថ្មី</button>
+        </div>
+      `, box => {
+        const cusNameInp = box.querySelector('#ei-cus-name');
+        const cusContactInp = box.querySelector('#ei-cus-contact');
+        cusNameInp.addEventListener('input', () => { draftCusName = cusNameInp.value; });
+        cusContactInp.addEventListener('input', () => { draftCusContact = cusContactInp.value; });
+
+        function syncEditTotalsInPlace() {
+          let tot = 0;
+          draftItems.forEach((it, idx) => {
+            const s = Math.round(it.qty * it.unitPrice);
+            tot += s;
+            const subEl = box.querySelector(`[data-ei-sub="${idx}"]`);
+            if (subEl) subEl.textContent = U.formatRiel(s);
+          });
+          const gtEl = box.querySelector('#ei-grand-total');
+          if (gtEl) gtEl.textContent = U.formatRiel(tot);
+          const nPaid = Math.min(oldPaid, tot);
+          const nBal = Math.max(0, tot - nPaid);
+          const balEl = box.querySelector('#ei-bal-preview');
+          if (balEl) balEl.textContent = U.formatRiel(nBal);
+        }
+
+        // Add item to draft invoice
+        box.querySelector('#ei-add-btn').addEventListener('click', () => {
+          const vegId = box.querySelector('#ei-add-veg').value;
+          const veg = state.vegetables.find(v => v.id === vegId);
+          const addQ = U.parseQty(box.querySelector('#ei-add-qty').value);
+          if (!veg) return;
+          if (addQ <= 0) {
+            U.showToast('សូមបញ្ចូលចំនួនឱ្យធំជាង 0!', 'error');
+            return;
+          }
+          const maxQ = getMaxForVeg(veg.id);
+          const existing = draftItems.find(x => x.vegId === veg.id);
+          const currentDraftQ = existing ? U.roundQty(existing.qty) : 0;
+          const nextQ = U.roundQty(currentDraftQ + addQ);
+          if (nextQ > maxQ) {
+            U.showToast(`ស្តុក "${veg.name}" អាចដាក់បានអតិបរមា ${U.formatQty(maxQ)} ${veg.unit} ប៉ុណ្ណោះ!`, 'error');
+            return;
+          }
+          if (existing) {
+            existing.qty = nextQ;
+          } else {
+            draftItems.push({
+              vegId: veg.id,
+              name: veg.name,
+              unit: veg.unit,
+              qty: nextQ,
+              unitPrice: getTierPrice(veg)
+            });
+          }
+          renderEditModal();
+        });
+
+        box.querySelectorAll('[data-ei-del]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = parseInt(btn.getAttribute('data-ei-del'), 10);
+            draftItems.splice(idx, 1);
+            renderEditModal();
+          });
+        });
+
+        box.querySelectorAll('[data-ei-dec]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = parseInt(btn.getAttribute('data-ei-dec'), 10);
+            const it = draftItems[idx];
+            if (!it) return;
+            const nq = U.roundQty(it.qty - 1);
+            if (nq <= 0) draftItems.splice(idx, 1);
+            else it.qty = nq;
+            renderEditModal();
+          });
+        });
+
+        box.querySelectorAll('[data-ei-inc]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = parseInt(btn.getAttribute('data-ei-inc'), 10);
+            const it = draftItems[idx];
+            if (!it) return;
+            const maxQ = it.vegId ? getMaxForVeg(it.vegId) : 999999;
+            const nq = U.roundQty(it.qty + 1);
+            if (nq > maxQ) {
+              if (it.qty < maxQ) it.qty = maxQ;
+              else U.showToast(`ដល់កម្រិតស្តុកអតិបរមា (${U.formatQty(maxQ)} ${it.unit}) ហើយ!`, 'warn');
+            } else {
+              it.qty = nq;
+            }
+            renderEditModal();
+          });
+        });
+
+        box.querySelectorAll('[data-ei-qty]').forEach(inp => {
+          inp.addEventListener('input', () => {
+            const idx = parseInt(inp.getAttribute('data-ei-qty'), 10);
+            const it = draftItems[idx];
+            if (!it) return;
+            const maxQ = it.vegId ? getMaxForVeg(it.vegId) : 999999;
+            let q = U.parseQty(inp.value);
+            if (q > maxQ) {
+              q = maxQ;
+              inp.value = maxQ;
+              U.showToast(`ស្តុក "${it.name}" អាចដាក់បានអតិបរមា ${U.formatQty(maxQ)} ${it.unit} ប៉ុណ្ណោះ!`, 'error');
+            }
+            it.qty = q;
+            const incBtn = box.querySelector(`[data-ei-inc="${idx}"]`);
+            if (incBtn) incBtn.disabled = q >= maxQ;
+            syncEditTotalsInPlace();
+          });
+        });
+
+        box.querySelectorAll('[data-ei-price]').forEach(inp => {
+          inp.addEventListener('input', () => {
+            const idx = parseInt(inp.getAttribute('data-ei-price'), 10);
+            const it = draftItems[idx];
+            if (!it) return;
+            it.unitPrice = U.parsePrice(inp.value);
+            syncEditTotalsInPlace();
+          });
+        });
+
+        // Commit updated invoice & reconcile exact stock delta
+        box.querySelector('#ei-save-btn').addEventListener('click', async () => {
+          if (draftItems.length === 0) {
+            U.showToast('វិក្កយបត្រត្រូវមានទំនិញយ៉ាងតិច 1 មុខ!', 'error');
+            return;
+          }
+          for (const it of draftItems) {
+            if (it.qty <= 0) {
+              U.showToast(`សូមបញ្ចូលចំនួន "${it.name}" ឱ្យធំជាង 0!`, 'error');
+              return;
+            }
+            const maxQ = it.vegId ? getMaxForVeg(it.vegId) : 999999;
+            if (it.qty > maxQ) {
+              U.showToast(`ស្តុក "${it.name}" អាចដាក់បានអតិបរមា ${U.formatQty(maxQ)} ${it.unit} ប៉ុណ្ណោះ!`, 'error');
+              return;
+            }
+          }
+
+          // 1. Restore all original invoice quantities back to stock
+          (sale.items || []).forEach(oldIt => {
+            const veg = state.vegetables.find(v => v.id === oldIt.vegId);
+            if (veg) veg.stock = U.roundQty(veg.stock + U.roundQty(oldIt.qty));
+          });
+
+          // 2. Deduct all new draft quantities from stock
+          const nextItems = draftItems.map(it => {
+            const veg = state.vegetables.find(v => v.id === it.vegId);
+            if (veg) veg.stock = Math.max(0, U.roundQty(veg.stock - U.roundQty(it.qty)));
+            return {
+              vegId: it.vegId,
+              name: it.name,
+              unit: it.unit,
+              qty: U.roundQty(it.qty),
+              unitPrice: U.parsePrice(it.unitPrice),
+              subtotal: Math.round(U.roundQty(it.qty) * U.parsePrice(it.unitPrice))
+            };
+          });
+
+          const nextTotal = nextItems.reduce((s, x) => s + x.subtotal, 0);
+          sale.customerName = draftCusName.trim() || 'អតិថិជនទូទៅ';
+          sale.customerContact = draftCusContact.trim();
+          sale.customerLocation = draftCusLoc.trim();
+          sale.items = nextItems;
+          sale.total = nextTotal;
+          sale.paid = Math.min(U.parsePrice(sale.paid), nextTotal);
+          sale.editedAt = Date.now();
+
+          await S.saveState();
+          U.showToast(`បានកែសម្រួលវិក្កយបត្រ ${sale.invoiceNo || ''} រួចរាល់! ✅`, 'success');
+          window.VeggieApp.refreshCurrentView();
+          openInvoiceModal(sale.id);
+        });
+      });
+    }
+
+    renderEditModal();
   }
 
   function addToCart(vegId, silentRefresh, qtyToAdd) {
@@ -7192,7 +7520,8 @@ img {
               </div>
             </div>
             <div class="item-row-actions">
-              <button type="button" class="btn btn-xs btn-soft-blue" data-view-inv="${sale.id}">🧾 មើលវិក្កយបត្រ KHQR</button>
+              <button type="button" class="btn btn-xs btn-soft-blue" data-view-inv="${sale.id}">🧾 វិក្កយបត្រ KHQR</button>
+              <button type="button" class="btn btn-xs btn-soft-amber" data-edit-sale="${sale.id}">✏️ កែវិក្កយបត្រ</button>
               ${bal > 0 ? `<button type="button" class="btn btn-xs btn-soft-green" data-quick-paid="${sale.id}">✅ បញ្ជាក់បង់រួច</button>` : ''}
               <button type="button" class="btn btn-xs btn-soft-danger" data-del-sale="${sale.id}">🗑️ លុប (ស្តារស្តុក)</button>
             </div>
@@ -7478,6 +7807,10 @@ img {
       btn.addEventListener('click', () => openInvoiceModal(btn.getAttribute('data-view-inv')));
     });
 
+    container.querySelectorAll('[data-edit-sale]').forEach(btn => {
+      btn.addEventListener('click', () => openEditInvoiceModal(btn.getAttribute('data-edit-sale')));
+    });
+
     container.querySelectorAll('[data-quick-paid]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const sale = state.sales.find(x => x.id === btn.getAttribute('data-quick-paid'));
@@ -7515,7 +7848,7 @@ img {
   }
 
   window.VeggieApp.Modules = window.VeggieApp.Modules || {};
-  window.VeggieApp.Modules.pos = { render, openInvoiceModal, handleBarcodeScan, openPosCameraScanner };
+  window.VeggieApp.Modules.pos = { render, openInvoiceModal, openEditInvoiceModal, handleBarcodeScan, openPosCameraScanner };
 })();
 
 
