@@ -1612,10 +1612,15 @@ img {
 
   const UNITS = ['គីឡូ', 'ថង់', 'បាច់', 'កេស', 'ការ៉ុង', 'ផ្លែ'];
   const EMOJIS = [
-    '🥬', '🥕', '🍅', '🥒', '🥗', '🌶️', '🧄', '🧅',
-    '🥦', '🍆', '🌽', '🥔', '🍠', '🎃', '🫛', '🌿',
-    '🫚', '🍄', '🫑', '🍋', '🥑', '🍌', '🍉', '🥭'
-  ];
+    '🥬', '🥦', '🥒', '🥕', '🍅', '🌶️', '🫑', '🧄',
+    '🧅', '🥔', '🍠', '🌽', '🍆', '🥑', '🫛', '🫘',
+    '🍄', '🫚', '🥗', '🌿', '🌱', '🍀', '🌾', '🎋',
+    '🎃', '🍈', '🍉', '🍊', '🍋', '🍌', '🍍', '🥭',
+    '🍎', '🍏', '🍐', '🍑', '🍒', '🍓', '🫐', '🥝',
+    '🍇', '🥥', '🫒', '🥜', '🌰', '🥚', '🧺', '📦',
+    '🛍️', '🥣', '🍜', '🍲', '🥫', '🧂', '🍯', '🌸',
+    '🌺', '🌼', '🌻', '🍃', '🌿', '🪴', '🥬', '🥒'
+  ].filter((v, i, a) => a.indexOf(v) === i);
 
   function roundQty(val) {
     const n = parseFloat(val);
@@ -1748,6 +1753,47 @@ img {
     document.body.style.overflow = '';
   }
 
+  function confirmModal(opts) {
+    const o = Object.assign({
+      title: 'បញ្ជាក់សកម្មភាព',
+      message: 'តើអ្នកពិតជាចង់បន្តមែនទេ?',
+      confirmText: 'បញ្ជាក់',
+      cancelText: 'បោះបង់',
+      danger: false
+    }, opts || {});
+
+    return new Promise(resolve => {
+      openModal(`
+        <div class="modal-header">
+          <h3 class="modal-title">${escapeHtml(o.title)}</h3>
+          <button type="button" class="modal-close" id="cfm-x">✕</button>
+        </div>
+        <div style="font-size:15px; line-height:1.7; padding:6px 2px 10px; color:var(--text);">
+          ${escapeHtml(o.message)}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="cfm-cancel">${escapeHtml(o.cancelText)}</button>
+          <button type="button" class="btn ${o.danger ? 'btn-danger' : 'btn-primary'}" id="cfm-ok">${escapeHtml(o.confirmText)}</button>
+        </div>
+      `, box => {
+        let done = false;
+        const finish = val => {
+          if (done) return;
+          done = true;
+          closeModal();
+          resolve(val);
+        };
+        const backdrop = document.getElementById('app-modal');
+        if (backdrop) {
+          backdrop.onclick = e => { if (e.target === backdrop) finish(false); };
+        }
+        box.querySelector('#cfm-x').addEventListener('click', () => finish(false));
+        box.querySelector('#cfm-cancel').addEventListener('click', () => finish(false));
+        box.querySelector('#cfm-ok').addEventListener('click', () => finish(true));
+      });
+    });
+  }
+
   async function copyText(text) {
     try {
       if (navigator.clipboard && window.isSecureContext) {
@@ -1795,75 +1841,87 @@ img {
     }
   }
 
-  function compressImageFile(file, maxSize = 320, quality = 0.8) {
-    return new Promise((resolve, reject) => {
-      if (!file) return reject(new Error('No file'));
+  function drawSourceToDataUrl(source, srcW, srcH, maxSize, mimeType, quality) {
+    let w = srcW || maxSize;
+    let h = srcH || maxSize;
+    if (w > maxSize || h > maxSize) {
+      if (w >= h) {
+        h = Math.max(1, Math.round((h * maxSize) / w));
+        w = maxSize;
+      } else {
+        w = Math.max(1, Math.round((w * maxSize) / h));
+        h = maxSize;
+      }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(source, 0, 0, w, h);
+    return mimeType === 'image/png'
+      ? canvas.toDataURL('image/png')
+      : canvas.toDataURL('image/jpeg', quality);
+  }
+
+  // Ultra-reliable Android-friendly image loader (avoids OOM on 12MP-50MP phone photos)
+  async function decodeAndCompressImage(file, maxSize, mimeType, quality) {
+    if (!file) throw new Error('No file');
+
+    // Tier 1: createImageBitmap (lowest RAM on Android Chrome + respects EXIF orientation)
+    if (typeof window.createImageBitmap === 'function') {
+      try {
+        const bmp = await createImageBitmap(file);
+        try {
+          return drawSourceToDataUrl(bmp, bmp.width, bmp.height, maxSize, mimeType, quality);
+        } finally {
+          if (typeof bmp.close === 'function') bmp.close();
+        }
+      } catch (_) {}
+    }
+
+    // Tier 2: Object URL -> Image (avoids huge base64 string allocation on large phone photos)
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      try {
+        const objUrl = URL.createObjectURL(file);
+        try {
+          const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('ObjectURL decode failed'));
+            el.src = objUrl;
+          });
+          return drawSourceToDataUrl(img, img.naturalWidth || img.width, img.naturalHeight || img.height, maxSize, mimeType, quality);
+        } finally {
+          URL.revokeObjectURL(objUrl);
+        }
+      } catch (_) {}
+    }
+
+    // Tier 3: FileReader DataURL fallback
+    const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('File read error'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('Image decode error'));
-        img.onload = () => {
-          let w = img.width;
-          let h = img.height;
-          if (w > maxSize || h > maxSize) {
-            if (w >= h) {
-              h = Math.round((h * maxSize) / w);
-              w = maxSize;
-            } else {
-              w = Math.round((w * maxSize) / h);
-              h = maxSize;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', quality));
-        };
-        img.src = reader.result;
-      };
+      reader.onload = () => resolve(reader.result);
       reader.readAsDataURL(file);
     });
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image decode error'));
+      el.src = dataUrl;
+    });
+    return drawSourceToDataUrl(img, img.naturalWidth || img.width, img.naturalHeight || img.height, maxSize, mimeType, quality);
+  }
+
+  function compressImageFile(file, maxSize = 320, quality = 0.8) {
+    return decodeAndCompressImage(file, maxSize, 'image/jpeg', quality);
   }
 
   // Keep KHQR image crisp so banking apps can always scan it easily
   function compressKhqrFile(file, maxSize = 900) {
-    return new Promise((resolve, reject) => {
-      if (!file) return reject(new Error('No file'));
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('File read error'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('Image decode error'));
-        img.onload = () => {
-          let w = img.width;
-          let h = img.height;
-          if (w > maxSize || h > maxSize) {
-            if (w >= h) {
-              h = Math.round((h * maxSize) / w);
-              w = maxSize;
-            } else {
-              w = Math.round((w * maxSize) / h);
-              h = maxSize;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/png'));
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    });
+    return decodeAndCompressImage(file, maxSize, 'image/png', 1);
   }
 
   function loadImage(src) {
@@ -2016,6 +2074,7 @@ img {
     showToast,
     openModal,
     closeModal,
+    confirmModal,
     copyText,
     downloadCanvasPng,
     compressImageFile,
@@ -4051,14 +4110,24 @@ img {
         </div>
 
         <div class="form-group">
-          <label class="form-label">រូបភាពបន្លែពិត (ផ្ទុកក្នុងម៉ាស៊ីន)</label>
+          <label class="form-label">រូបភាពបន្លែពិត (ជ្រើសពីទូរស័ព្ទ ឬ ថតផ្ទាល់)</label>
           <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-            <div id="vf-photo-preview" class="veg-thumb" style="width:68px; height:68px;">
+            <div id="vf-photo-preview" class="veg-thumb" style="width:72px; height:72px; font-size:34px;">
               ${pendingPhoto ? `<img src="${pendingPhoto}" alt="photo">` : selectedEmoji}
             </div>
-            <div style="display:flex; flex-direction:column; gap:6px; flex:1;">
-              <input id="vf-photo-input" type="file" accept="image/*" class="input" style="padding:7px;">
-              <button id="vf-remove-photo" type="button" class="btn btn-xs btn-outline ${pendingPhoto ? '' : 'hidden'}" style="align-self:flex-start;">
+            <div style="display:flex; flex-direction:column; gap:7px; flex:1; min-width:190px;">
+              <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                <label class="btn btn-sm btn-soft-blue" style="cursor:pointer; flex:1;">
+                  🖼️ ជ្រើសរូបពីទូរស័ព្ទ
+                  <input id="vf-photo-gallery" type="file" accept="image/*" class="hidden">
+                </label>
+                <label class="btn btn-sm btn-soft-green" style="cursor:pointer; flex:1;">
+                  📷 ថតរូបផ្ទាល់
+                  <input id="vf-photo-camera" type="file" accept="image/*" capture="environment" class="hidden">
+                </label>
+              </div>
+              <div id="vf-photo-status" style="font-size:12px; color:var(--text-muted);">គាំទ្ររូបភាព JPG, PNG, WebP (បង្រួមទំហំស្វ័យប្រវត្តិ)</div>
+              <button id="vf-remove-photo" type="button" class="btn btn-xs btn-soft-danger ${pendingPhoto ? '' : 'hidden'}" style="align-self:flex-start;">
                 🗑️ លុបរូបភាព
               </button>
             </div>
@@ -4066,8 +4135,12 @@ img {
         </div>
 
         <div class="form-group">
-          <label class="form-label">ជ្រើសរើស Emoji (បង្ហាញពេលគ្មានរូបភាព)</label>
-          <div id="vf-emoji-picker" class="emoji-picker">${emojiButtons}</div>
+          <label class="form-label">ជ្រើសរើស Emoji (${U.EMOJIS.length} ម៉ូដ) ឬ វាយ Emoji ផ្ទាល់</label>
+          <div class="input-row" style="margin-bottom:6px;">
+            <input id="vf-custom-emoji" class="input" type="text" maxlength="6" value="${U.escapeHtml(selectedEmoji)}" placeholder="វាយ ឬ បិទភ្ជាប់ Emoji ណាមួយពីទូរស័ព្ទ...">
+            <span style="display:inline-flex; align-items:center; justify-content:center; min-width:44px; font-size:24px; background:var(--primary-soft); border-radius:10px; border:1px solid var(--border);" id="vf-emoji-badge">${U.escapeHtml(selectedEmoji)}</span>
+          </div>
+          <div id="vf-emoji-picker" class="emoji-picker" style="max-height:150px; overflow-y:auto; padding:6px; background:var(--surface-alt); border:1px solid var(--border); border-radius:10px;">${emojiButtons}</div>
         </div>
 
         <div class="modal-footer">
@@ -4078,7 +4151,11 @@ img {
     `, box => {
       const preview = box.querySelector('#vf-photo-preview');
       const removeBtn = box.querySelector('#vf-remove-photo');
-      const photoInput = box.querySelector('#vf-photo-input');
+      const galleryInput = box.querySelector('#vf-photo-gallery');
+      const cameraInput = box.querySelector('#vf-photo-camera');
+      const photoStatus = box.querySelector('#vf-photo-status');
+      const customEmojiInput = box.querySelector('#vf-custom-emoji');
+      const emojiBadge = box.querySelector('#vf-emoji-badge');
       const bcInput = box.querySelector('#vf-barcode');
       const bcPreview = box.querySelector('#vf-bc-preview');
 
@@ -4095,6 +4172,7 @@ img {
       });
 
       function refreshPreview() {
+        if (emojiBadge) emojiBadge.textContent = selectedEmoji;
         if (pendingPhoto) {
           preview.innerHTML = `<img src="${pendingPhoto}" alt="photo">`;
           removeBtn.classList.remove('hidden');
@@ -4107,27 +4185,52 @@ img {
       box.querySelectorAll('#vf-emoji-picker .emoji-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           selectedEmoji = btn.getAttribute('data-emoji');
+          if (customEmojiInput) customEmojiInput.value = selectedEmoji;
           box.querySelectorAll('#vf-emoji-picker .emoji-btn').forEach(b => b.classList.remove('active'));
           btn.classList.add('active');
           refreshPreview();
         });
       });
 
-      photoInput.addEventListener('change', async () => {
-        const file = photoInput.files && photoInput.files[0];
+      if (customEmojiInput) {
+        customEmojiInput.addEventListener('input', () => {
+          const val = customEmojiInput.value.trim();
+          if (val) {
+            selectedEmoji = val;
+            box.querySelectorAll('#vf-emoji-picker .emoji-btn').forEach(b => {
+              b.classList.toggle('active', b.getAttribute('data-emoji') === selectedEmoji);
+            });
+            refreshPreview();
+          }
+        });
+      }
+
+      async function handlePhotoPick(inputEl) {
+        const file = inputEl.files && inputEl.files[0];
         if (!file) return;
+        photoStatus.textContent = '⏳ កំពុងបង្រួមរូបភាពពីទូរស័ព្ទ...';
         try {
-          pendingPhoto = await U.compressImageFile(file, 320, 0.8);
+          pendingPhoto = await U.compressImageFile(file, 320, 0.78);
+          photoStatus.textContent = '✅ បានផ្ទុករូបភាពរួចរាល់!';
           refreshPreview();
           U.showToast('បានផ្ទុករូបភាពរួចរាល់!', 'success');
         } catch (err) {
-          U.showToast('មិនអាចអានរូបភាពបានទេ', 'error');
+          console.error('Photo load error:', err);
+          photoStatus.textContent = '❌ មិនអាចអានរូបភាពនេះបានទេ (សូមជ្រើស JPG ឬ PNG — ទម្រង់ HEIC ខ្លះមិនទាន់គាំទ្រ)';
+          U.showToast('មិនអាចអានរូបភាពបានទេ សូមសាកល្បងរូប JPG/PNG ឬថតផ្ទាល់', 'error');
+        } finally {
+          inputEl.value = '';
         }
-      });
+      }
+
+      galleryInput.addEventListener('change', () => handlePhotoPick(galleryInput));
+      cameraInput.addEventListener('change', () => handlePhotoPick(cameraInput));
 
       removeBtn.addEventListener('click', () => {
         pendingPhoto = '';
-        photoInput.value = '';
+        galleryInput.value = '';
+        cameraInput.value = '';
+        photoStatus.textContent = 'គាំទ្ររូបភាព JPG, PNG, WebP (បង្រួមទំហំស្វ័យប្រវត្តិ)';
         refreshPreview();
       });
 
@@ -4511,6 +4614,500 @@ img {
 
   let searchQuery = '';
 
+  function toISODate(ts) {
+    const d = ts ? new Date(ts) : new Date();
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function getSupplierPurchases(state, supName) {
+    const key = (supName || '').trim().toLowerCase();
+    return (state.purchases || []).filter(
+      p => (p.supplierName || '').trim().toLowerCase() === key
+    );
+  }
+
+  function buildReconciliationText(sup, purchases, dateLabel) {
+    const state = S.getState();
+    const shop = state.settings.shopName || 'ហាងបន្លែស្រស់';
+    const totalBought = purchases.reduce((s, p) => s + U.parsePrice(p.total), 0);
+    const totalPaid = purchases.reduce((s, p) => s + Math.min(U.parsePrice(p.total), U.parsePrice(p.paid)), 0);
+    const totalOwed = Math.max(0, totalBought - totalPaid);
+
+    const lines = [
+      `🧾 តារាងផ្ទៀងផ្ទាត់ទិញចូល & ការសងប្រាក់`,
+      `🏪 ហាង: ${shop}`,
+      `🤝 អ្នកបោះដុំ: ${sup.name}${sup.contact ? ' (' + sup.contact + ')' : ''}`,
+      `📅 កាលបរិច្ឆេទ: ${dateLabel}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `📦 បញ្ជីទិញចូល (${purchases.length} វិក្កយបត្រ):`
+    ];
+
+    if (purchases.length === 0) {
+      lines.push('(មិនមានកំណត់ត្រាទិញចូល)');
+    } else {
+      purchases.forEach((p, idx) => {
+        const tot = U.parsePrice(p.total);
+        const pd = Math.min(tot, U.parsePrice(p.paid));
+        const rem = Math.max(0, tot - pd);
+        const st = rem <= 0 ? '✅ សងរួច' : `📌 នៅជំពាក់ ${U.formatRiel(rem)}`;
+        lines.push(`${idx + 1}. [${U.formatDate(p.date)}] ${p.vegName}: ${U.formatQty(p.qty)} ${p.unit} × ${U.formatRiel(p.unitCost)} = ${U.formatRiel(tot)} (${st})`);
+      });
+    }
+
+    // Payment logs
+    const payLogs = [];
+    purchases.forEach(p => {
+      (p.payments || []).forEach(pm => {
+        payLogs.push({ date: pm.date, amount: U.parsePrice(pm.amount), note: pm.note || '', vegName: p.vegName });
+      });
+    });
+    payLogs.sort((a, b) => (b.date || 0) - (a.date || 0));
+
+    lines.push(`━━━━━━━━━━━━━━━━━━`);
+    lines.push(`💸 ប្រវត្តិការសងប្រាក់ (${payLogs.length} លើក):`);
+    if (payLogs.length === 0) {
+      lines.push('(មិនទាន់មានការសងប្រាក់)');
+    } else {
+      payLogs.forEach((pm, i) => {
+        lines.push(`${i + 1}. ${U.formatDateTime(pm.date)} — ${U.formatRiel(pm.amount)} (${pm.vegName}${pm.note ? ' • ' + pm.note : ''})`);
+      });
+    }
+
+    lines.push(`━━━━━━━━━━━━━━━━━━`);
+    lines.push(`💰 សរុបទិញចូល: ${U.formatRiel(totalBought)}`);
+    lines.push(`✅ សរុបបានសង: ${U.formatRiel(totalPaid)}`);
+    lines.push(`📌 នៅជំពាក់សរុប: ${U.formatRiel(totalOwed)}`);
+    return lines.join('\n');
+  }
+
+  function renderReconciliationCanvas(canvas, sup, purchases, dateLabel) {
+    const state = S.getState();
+    const FONT = "'Kantumruy Pro', 'Noto Sans Khmer', 'Khmer OS Battambang', 'Leelawadee UI', sans-serif";
+    const totalBought = purchases.reduce((s, p) => s + U.parsePrice(p.total), 0);
+    const totalPaid = purchases.reduce((s, p) => s + Math.min(U.parsePrice(p.total), U.parsePrice(p.paid)), 0);
+    const totalOwed = Math.max(0, totalBought - totalPaid);
+
+    const payLogs = [];
+    purchases.forEach(p => {
+      (p.payments || []).forEach(pm => {
+        payLogs.push({ date: pm.date, amount: U.parsePrice(pm.amount), note: pm.note || '', vegName: p.vegName });
+      });
+    });
+    payLogs.sort((a, b) => (b.date || 0) - (a.date || 0));
+
+    const W = 920;
+    const pad = 38;
+    const headerH = 156;
+    const summaryH = 110;
+    const billRows = Math.max(1, purchases.length);
+    const payRows = Math.max(1, Math.min(payLogs.length, 15));
+    const H = headerH + 24 + summaryH + 54 + billRows * 48 + 54 + payRows * 42 + 64;
+
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+
+    // Header
+    ctx.fillStyle = '#1e3a8a';
+    ctx.fillRect(0, 0, W, headerH);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `800 32px ${FONT}`;
+    ctx.fillText('🧾 តារាងផ្ទៀងផ្ទាត់ទិញចូល & ការសងប្រាក់', pad, 46);
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillStyle = '#dbeafe';
+    ctx.fillText(`🤝 អ្នកបោះដុំ: ${sup.name}${sup.contact ? '  •  📞 ' + sup.contact : ''}`, pad, 92);
+    ctx.font = `600 19px ${FONT}`;
+    ctx.fillText(`🏪 ${state.settings.shopName || 'ហាងបន្លែស្រស់'}   •   📅 ${dateLabel}`, pad, 128);
+
+    // Summary strip
+    let y = headerH + 24;
+    const boxW = (W - pad * 2 - 24) / 3;
+    const boxes = [
+      { label: 'ទិញចូលសរុប', val: U.formatRiel(totalBought), bg: '#eff6ff', fg: '#1d4ed8' },
+      { label: 'បានសងសរុប', val: U.formatRiel(totalPaid), bg: '#dcfce7', fg: '#15803d' },
+      { label: 'នៅជំពាក់សរុប', val: U.formatRiel(totalOwed), bg: totalOwed > 0 ? '#fee2e2' : '#dcfce7', fg: totalOwed > 0 ? '#dc2626' : '#15803d' }
+    ];
+    boxes.forEach((b, i) => {
+      const bx = pad + i * (boxW + 12);
+      ctx.fillStyle = b.bg;
+      ctx.fillRect(bx, y, boxW, summaryH);
+      ctx.fillStyle = '#475569';
+      ctx.font = `700 19px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(b.label, bx + boxW / 2, y + 34);
+      ctx.fillStyle = b.fg;
+      ctx.font = `800 28px ${FONT}`;
+      ctx.fillText(b.val, bx + boxW / 2, y + 76);
+    });
+    ctx.textAlign = 'left';
+
+    // Purchase rows
+    y += summaryH + 30;
+    ctx.fillStyle = '#15241b';
+    ctx.font = `800 22px ${FONT}`;
+    ctx.fillText(`📦 វិក្កយបត្រទិញចូល (${purchases.length})`, pad, y);
+    y += 24;
+
+    if (purchases.length === 0) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = `600 19px ${FONT}`;
+      ctx.fillText('មិនមានកំណត់ត្រាទិញចូលទេ', pad, y + 22);
+      y += 48;
+    } else {
+      purchases.forEach((p, idx) => {
+        if (idx % 2 === 0) {
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(pad, y, W - pad * 2, 46);
+        }
+        const tot = U.parsePrice(p.total);
+        const pd = Math.min(tot, U.parsePrice(p.paid));
+        const rem = Math.max(0, tot - pd);
+        ctx.fillStyle = '#15241b';
+        ctx.font = `700 18px ${FONT}`;
+        ctx.fillText(`${idx + 1}. [${U.formatDate(p.date)}] ${p.vegName} (${U.formatQty(p.qty)} ${p.unit} × ${U.formatNumber(p.unitCost)})`, pad + 10, y + 24, 520);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fillText(U.formatRiel(tot), W - pad - 170, y + 24);
+        ctx.fillStyle = rem > 0 ? '#dc2626' : '#15803d';
+        ctx.fillText(rem > 0 ? `ជំពាក់ ${U.formatRiel(rem)}` : '✅ សងរួច', W - pad - 10, y + 24);
+        ctx.textAlign = 'left';
+        y += 48;
+      });
+    }
+
+    // Payment logs
+    y += 28;
+    ctx.fillStyle = '#15241b';
+    ctx.font = `800 22px ${FONT}`;
+    ctx.fillText(`💸 ប្រវត្តិទឹកប្រាក់ដែលបានសង (${payLogs.length} លើក)`, pad, y);
+    y += 24;
+
+    if (payLogs.length === 0) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = `600 19px ${FONT}`;
+      ctx.fillText('មិនទាន់មានកំណត់ត្រាសងប្រាក់ទេ', pad, y + 20);
+    } else {
+      payLogs.slice(0, 15).forEach((pm, idx) => {
+        if (idx % 2 === 0) {
+          ctx.fillStyle = '#f0fdf4';
+          ctx.fillRect(pad, y, W - pad * 2, 40);
+        }
+        ctx.fillStyle = '#15241b';
+        ctx.font = `600 18px ${FONT}`;
+        ctx.fillText(`${idx + 1}. ${U.formatDateTime(pm.date)} — ${pm.vegName}${pm.note ? ' (' + pm.note + ')' : ''}`, pad + 10, y + 21, 640);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#15803d';
+        ctx.font = `800 19px ${FONT}`;
+        ctx.fillText(`+${U.formatRiel(pm.amount)}`, W - pad - 10, y + 21);
+        ctx.textAlign = 'left';
+        y += 42;
+      });
+    }
+  }
+
+  function openSupplierLedgerModal(supId, initialFilter) {
+    const state = S.getState();
+    const sup = state.suppliers.find(x => x.id === supId);
+    if (!sup) return;
+
+    let dateMode = (initialFilter && initialFilter.mode) || 'all'; // 'all' | 'today' | 'date'
+    let pickedDate = (initialFilter && initialFilter.date) || U.todayISO();
+
+    function renderLedgerContent() {
+      const allSupPurchases = getSupplierPurchases(state, sup.name);
+      const filteredPurchases = allSupPurchases.filter(p => {
+        if (dateMode === 'all') return true;
+        const pIso = toISODate(p.date);
+        if (dateMode === 'today') return pIso === U.todayISO();
+        return pIso === pickedDate;
+      });
+
+      const dateLabel = dateMode === 'all'
+        ? 'ទាំងអស់'
+        : (dateMode === 'today' ? `ថ្ងៃនេះ (${U.formatDate(new Date())})` : U.formatDate(pickedDate));
+
+      const totalBought = filteredPurchases.reduce((s, p) => s + U.parsePrice(p.total), 0);
+      const totalPaid = filteredPurchases.reduce((s, p) => s + Math.min(U.parsePrice(p.total), U.parsePrice(p.paid)), 0);
+      const totalOwed = Math.max(0, totalBought - totalPaid);
+
+      // All unpaid bills for this supplier (for payment allocation)
+      const unpaidBills = allSupPurchases
+        .filter(p => U.parsePrice(p.total) - U.parsePrice(p.paid) > 0)
+        .sort((a, b) => (a.date || 0) - (b.date || 0)); // oldest first for FIFO
+      const totalAllOwed = unpaidBills.reduce((s, p) => s + Math.max(0, U.parsePrice(p.total) - U.parsePrice(p.paid)), 0);
+
+      // Group filtered purchases by day (newest day first)
+      const groupedMap = {};
+      filteredPurchases.forEach(p => {
+        const key = toISODate(p.date) || 'unknown';
+        if (!groupedMap[key]) groupedMap[key] = [];
+        groupedMap[key].push(p);
+      });
+      const dayKeys = Object.keys(groupedMap).sort((a, b) => (a < b ? 1 : -1));
+
+      const dailyBillsHtml = dayKeys.length === 0
+        ? `<div class="empty-state" style="padding:18px;">មិនមានវិក្កយបត្រទិញចូលក្នុងកាលបរិច្ឆេទនេះទេ</div>`
+        : dayKeys.map(dk => {
+          const dayItems = groupedMap[dk];
+          const dayTotal = dayItems.reduce((s, p) => s + U.parsePrice(p.total), 0);
+          const dayPaid = dayItems.reduce((s, p) => s + Math.min(U.parsePrice(p.total), U.parsePrice(p.paid)), 0);
+          const dayOwed = Math.max(0, dayTotal - dayPaid);
+
+          const rows = dayItems.map(p => {
+            const tot = U.parsePrice(p.total);
+            const pd = Math.min(tot, U.parsePrice(p.paid));
+            const rem = Math.max(0, tot - pd);
+            return `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 0; border-top:1px dashed #e2e8f0;">
+                <div style="min-width:0;">
+                  <div style="font-weight:700; font-size:13.5px;">🥬 ${U.escapeHtml(p.vegName)} — ${U.formatQty(p.qty)} ${U.escapeHtml(p.unit)}</div>
+                  <div style="font-size:12px; color:var(--text-muted);">
+                    ${U.formatRiel(p.unitCost)}/${U.escapeHtml(p.unit)} • សរុប <strong>${U.formatRiel(tot)}</strong> • បានសង <span style="color:var(--primary); font-weight:700;">${U.formatRiel(pd)}</span>
+                  </div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  ${rem > 0
+                    ? `<div style="color:var(--danger); font-weight:800; font-size:13px;">ជំពាក់ ${U.formatRiel(rem)}</div>
+                       <button type="button" class="btn btn-xs btn-amber" style="margin-top:3px;" data-pick-bill="${p.id}" data-bill-rem="${rem}">💸 សងប៊ីលនេះ</button>`
+                    : `<span class="badge badge-green">✅ សងរួច</span>`
+                  }
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin-bottom:9px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+                <strong style="font-size:14px; color:var(--blue);">📅 ថ្ងៃទី ${U.formatDate(dk)} (${dayItems.length} មុខ)</strong>
+                <span style="font-size:12.5px; font-weight:700;">
+                  សរុប ${U.formatRiel(dayTotal)}${dayOwed > 0 ? ` • <span style="color:var(--danger);">ជំពាក់ ${U.formatRiel(dayOwed)}</span>` : ' • <span style="color:var(--primary);">សងរួច</span>'}
+                </span>
+              </div>
+              ${rows}
+            </div>
+          `;
+        }).join('');
+
+      // Collect all payments across filtered purchases for verification ledger
+      const payLogs = [];
+      filteredPurchases.forEach(p => {
+        (p.payments || []).forEach(pm => {
+          payLogs.push({ date: pm.date, amount: U.parsePrice(pm.amount), note: pm.note || '', vegName: p.vegName, billDate: p.date });
+        });
+      });
+      payLogs.sort((a, b) => (b.date || 0) - (a.date || 0));
+
+      const payLogsHtml = payLogs.length === 0
+        ? `<div style="font-size:13px; color:var(--text-muted); text-align:center; padding:10px;">មិនទាន់មានកំណត់ត្រាសងប្រាក់ទេ</div>`
+        : payLogs.map(pm => `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 2px; border-bottom:1px solid #eef2ef; font-size:13px;">
+            <div>
+              <div><strong>${U.formatDateTime(pm.date)}</strong> • ${U.escapeHtml(pm.vegName)}</div>
+              ${pm.note ? `<div style="font-size:12px; color:var(--text-muted);">📝 ${U.escapeHtml(pm.note)}</div>` : ''}
+            </div>
+            <strong style="color:var(--primary); white-space:nowrap;">+${U.formatRiel(pm.amount)}</strong>
+          </div>
+        `).join('');
+
+      const billOptionsHtml = `<option value="fifo">🔄 កាត់សងសរុបតាមលំដាប់វិក្កយបត្រចាស់មុន (សល់ ${U.formatRiel(totalAllOwed)})</option>`
+        + unpaidBills.map(b => {
+          const rem = Math.max(0, U.parsePrice(b.total) - U.parsePrice(b.paid));
+          return `<option value="${b.id}">[${U.formatDate(b.date)}] ${U.escapeHtml(b.vegName)} (${U.formatQty(b.qty)} ${U.escapeHtml(b.unit)}) — នៅជំពាក់ ${U.formatRiel(rem)}</option>`;
+        }).join('');
+
+      U.openModal(`
+        <div class="modal-header">
+          <h3 class="modal-title">🧾 ផ្ទៀងផ្ទាត់អ្នកបោះដុំ — ${U.escapeHtml(sup.name)}</h3>
+          <button type="button" class="modal-close" data-close-modal>✕</button>
+        </div>
+
+        <!-- Date Filter Bar -->
+        <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px;">
+          <button type="button" class="chip ${dateMode === 'all' ? 'active' : ''}" data-ld-mode="all" style="min-height:34px; padding:4px 11px;">ទាំងអស់</button>
+          <button type="button" class="chip ${dateMode === 'today' ? 'active' : ''}" data-ld-mode="today" style="min-height:34px; padding:4px 11px;">ថ្ងៃនេះ</button>
+          <input id="ld-date-pick" type="date" class="input" value="${U.escapeHtml(pickedDate)}" style="width:auto; min-height:34px; padding:4px 8px; font-size:13px;">
+        </div>
+
+        <!-- Reconciliation Summary -->
+        <div class="price-strip" style="margin-bottom:12px;">
+          <div style="background:var(--blue-soft); border-radius:10px; padding:8px 6px; text-align:center;">
+            <div style="font-size:11.5px; color:var(--text-muted); font-weight:700;">ទិញសរុប</div>
+            <div style="font-size:14.5px; font-weight:800; color:var(--blue);">${U.formatRiel(totalBought)}</div>
+          </div>
+          <div style="background:var(--primary-light); border-radius:10px; padding:8px 6px; text-align:center;">
+            <div style="font-size:11.5px; color:var(--text-muted); font-weight:700;">បានសងសរុប</div>
+            <div style="font-size:14.5px; font-weight:800; color:var(--primary);">${U.formatRiel(totalPaid)}</div>
+          </div>
+          <div style="background:${totalOwed > 0 ? 'var(--danger-bg)' : 'var(--primary-light)'}; border-radius:10px; padding:8px 6px; text-align:center;">
+            <div style="font-size:11.5px; color:var(--text-muted); font-weight:700;">នៅជំពាក់សរុប</div>
+            <div style="font-size:14.5px; font-weight:800; color:${totalOwed > 0 ? 'var(--danger)' : 'var(--primary)'};">${U.formatRiel(totalOwed)}</div>
+          </div>
+        </div>
+
+        <!-- Share / Verify Buttons -->
+        <div style="display:flex; flex-wrap:wrap; gap:7px; margin-bottom:12px;">
+          <button id="ld-copy-txt" type="button" class="btn btn-xs btn-outline" style="flex:1;">📋 ចម្លងតារាងផ្ទៀងផ្ទាត់</button>
+          <button id="ld-dl-png" type="button" class="btn btn-xs btn-soft-blue" style="flex:1;">📥 ទាញយករូប PNG ផ្ទៀងផ្ទាត់</button>
+        </div>
+
+        <!-- Record Payment Section -->
+        ${totalAllOwed > 0 ? `
+          <div style="background:#fffbeb; border:1.5px solid #fcd34d; border-radius:12px; padding:11px; margin-bottom:12px;">
+            <div style="font-weight:800; font-size:14px; color:var(--amber); margin-bottom:8px;">💸 បញ្ចូលទឹកប្រាក់ដែលបានសង (ជំពាក់សរុប ${U.formatRiel(totalAllOwed)})</div>
+            <form id="ld-pay-form" class="form-grid" style="gap:8px;" novalidate>
+              <select id="ld-bill-target" class="select" style="min-height:38px; font-size:13.5px;">${billOptionsHtml}</select>
+              <div class="input-row">
+                <input id="ld-pay-amt" class="input" type="number" inputmode="numeric" step="any" min="1" placeholder="ចំនួនទឹកប្រាក់សង (៛)..." value="${totalAllOwed}" style="min-height:40px;">
+                <button id="ld-pay-full" type="button" class="btn btn-sm btn-soft-green" style="white-space:nowrap;">សងផ្តាច់</button>
+              </div>
+              <div class="input-row">
+                <input id="ld-pay-note" class="input" type="text" placeholder="កំណត់ចំណាំ (សាច់ប្រាក់ / ABA / ACLEDA)..." style="min-height:40px;">
+                <button type="submit" class="btn btn-sm btn-amber" style="white-space:nowrap;">✅ កត់ត្រាសង</button>
+              </div>
+            </form>
+          </div>
+        ` : `
+          <div class="badge badge-green" style="display:block; text-align:center; padding:9px; font-size:13.5px; margin-bottom:12px;">
+            ✅ បានទូទាត់សងគ្រប់វិក្កយបត្រទាំងអស់រួចរាល់!
+          </div>
+        `}
+
+        <!-- Daily Purchase Invoices -->
+        <div style="font-weight:800; font-size:14.5px; margin-bottom:7px;">📦 វិក្កយបត្រទិញប្រចាំថ្ងៃ (${filteredPurchases.length})</div>
+        <div>${dailyBillsHtml}</div>
+
+        <!-- Payment Verification Ledger -->
+        <div style="font-weight:800; font-size:14.5px; margin:12px 0 6px;">📜 ប្រវត្តិទឹកប្រាក់ដែលបានសង (${payLogs.length} លើក)</div>
+        <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:10px; padding:4px 10px; max-height:200px; overflow-y:auto;">
+          ${payLogsHtml}
+        </div>
+
+        <canvas id="ld-hidden-canvas" class="hidden"></canvas>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>បិទ</button>
+        </div>
+      `, box => {
+        // Date filter switches
+        box.querySelectorAll('[data-ld-mode]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            dateMode = btn.getAttribute('data-ld-mode');
+            renderLedgerContent();
+          });
+        });
+        box.querySelector('#ld-date-pick').addEventListener('change', e => {
+          pickedDate = e.target.value || U.todayISO();
+          dateMode = 'date';
+          renderLedgerContent();
+        });
+
+        // Copy reconciliation text
+        box.querySelector('#ld-copy-txt').addEventListener('click', () => {
+          U.copyText(buildReconciliationText(sup, filteredPurchases, dateLabel));
+        });
+
+        // Download reconciliation PNG
+        box.querySelector('#ld-dl-png').addEventListener('click', () => {
+          const canvas = box.querySelector('#ld-hidden-canvas');
+          renderReconciliationCanvas(canvas, sup, filteredPurchases, dateLabel);
+          U.downloadCanvasPng(canvas, `supplier-statement-${U.todayISO()}.png`);
+        });
+
+        // Quick pick specific bill to pay
+        box.querySelectorAll('[data-pick-bill]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const billId = btn.getAttribute('data-pick-bill');
+            const rem = btn.getAttribute('data-bill-rem');
+            const sel = box.querySelector('#ld-bill-target');
+            const amt = box.querySelector('#ld-pay-amt');
+            if (sel) sel.value = billId;
+            if (amt) {
+              amt.value = rem;
+              amt.focus();
+            }
+          });
+        });
+
+        const payForm = box.querySelector('#ld-pay-form');
+        if (payForm) {
+          const targetSel = box.querySelector('#ld-bill-target');
+          const amtInput = box.querySelector('#ld-pay-amt');
+          const noteInput = box.querySelector('#ld-pay-note');
+
+          function getMaxForSelection() {
+            if (targetSel.value === 'fifo') return totalAllOwed;
+            const b = unpaidBills.find(x => x.id === targetSel.value);
+            return b ? Math.max(0, U.parsePrice(b.total) - U.parsePrice(b.paid)) : totalAllOwed;
+          }
+
+          targetSel.addEventListener('change', () => {
+            amtInput.value = getMaxForSelection();
+          });
+
+          box.querySelector('#ld-pay-full').addEventListener('click', () => {
+            amtInput.value = getMaxForSelection();
+          });
+
+          payForm.addEventListener('submit', async e => {
+            e.preventDefault();
+            const maxPay = getMaxForSelection();
+            const amt = U.parsePrice(amtInput.value);
+            if (amt <= 0) {
+              U.showToast('សូមបញ្ចូលចំនួនទឹកប្រាក់សងឱ្យធំជាង 0!', 'error');
+              return;
+            }
+            if (amt > maxPay) {
+              U.showToast(`ចំនួនសងមិនអាចលើសបំណុល (${U.formatRiel(maxPay)}) បានទេ!`, 'error');
+              amtInput.value = maxPay;
+              return;
+            }
+
+            const note = noteInput.value.trim() || 'សងផ្ទៀងផ្ទាត់អ្នកបោះដុំ';
+            const now = Date.now();
+
+            if (targetSel.value === 'fifo') {
+              let remaining = amt;
+              for (const b of unpaidBills) {
+                if (remaining <= 0) break;
+                const bTotal = U.parsePrice(b.total);
+                const bPaid = Math.min(bTotal, U.parsePrice(b.paid));
+                const bRem = Math.max(0, bTotal - bPaid);
+                if (bRem <= 0) continue;
+                const chunk = Math.min(remaining, bRem);
+                b.paid = bPaid + chunk;
+                b.payments = b.payments || [];
+                b.payments.push({ amount: chunk, date: now, note });
+                remaining -= chunk;
+              }
+            } else {
+              const b = unpaidBills.find(x => x.id === targetSel.value);
+              if (b) {
+                const bTotal = U.parsePrice(b.total);
+                const bPaid = Math.min(bTotal, U.parsePrice(b.paid));
+                b.paid = Math.min(bTotal, bPaid + amt);
+                b.payments = b.payments || [];
+                b.payments.push({ amount: amt, date: now, note });
+              }
+            }
+
+            await S.saveState();
+            U.showToast(`បានកត់ត្រាការសងប្រាក់ ${U.formatRiel(amt)} ជូន ${sup.name} រួចរាល់! ✅`, 'success');
+            window.VeggieApp.refreshCurrentView();
+            renderLedgerContent();
+          });
+        }
+      });
+    }
+
+    renderLedgerContent();
+  }
+
   function openSupplierModal(existing) {
     const isEdit = !!existing;
     const sup = existing || { name: '', contact: '', notes: '' };
@@ -4583,10 +5180,10 @@ img {
     const listHtml = filtered.length === 0
       ? `<div class="empty-state"><div class="empty-state-icon">🤝</div>មិនទាន់មានបញ្ជីអ្នកបោះដុំទេ</div>`
       : filtered.map(sup => {
-        const matchedPurchases = state.purchases.filter(
-          p => (p.supplierName || '').trim().toLowerCase() === sup.name.trim().toLowerCase()
-        );
-        const owed = matchedPurchases.reduce((sum, p) => sum + Math.max(0, U.parsePrice(p.total) - U.parsePrice(p.paid)), 0);
+        const matchedPurchases = getSupplierPurchases(state, sup.name);
+        const totalBought = matchedPurchases.reduce((sum, p) => sum + U.parsePrice(p.total), 0);
+        const totalPaid = matchedPurchases.reduce((sum, p) => sum + Math.min(U.parsePrice(p.total), U.parsePrice(p.paid)), 0);
+        const owed = Math.max(0, totalBought - totalPaid);
 
         return `
           <div class="item-row-card">
@@ -4598,12 +5195,32 @@ img {
                   ${sup.notes ? `<br>📍 ${U.escapeHtml(sup.notes)}` : ''}
                 </div>
               </div>
-              <div style="text-align:right;">
-                <span class="badge badge-blue">ទិញ ${matchedPurchases.length} ដង</span>
-                ${owed > 0 ? `<div style="margin-top:4px;"><span class="badge badge-red">ជំពាក់ ${U.formatRiel(owed)}</span></div>` : ''}
+              <div style="text-align:right; display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
+                <span class="badge badge-blue">ទិញ ${matchedPurchases.length} ប៊ីល</span>
+                ${owed > 0
+                  ? `<span class="badge badge-red">ជំពាក់ ${U.formatRiel(owed)}</span>`
+                  : `<span class="badge badge-green">គ្មានបំណុល</span>`
+                }
               </div>
             </div>
+
+            <div class="price-strip" style="margin-top:2px;">
+              <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; padding:5px; text-align:center;">
+                <span style="display:block; font-size:11px; color:var(--text-muted);">ទិញសរុប</span>
+                <strong style="font-size:13px; color:var(--blue);">${U.formatRiel(totalBought)}</strong>
+              </div>
+              <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; padding:5px; text-align:center;">
+                <span style="display:block; font-size:11px; color:var(--text-muted);">បានសង</span>
+                <strong style="font-size:13px; color:var(--primary);">${U.formatRiel(totalPaid)}</strong>
+              </div>
+              <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; padding:5px; text-align:center;">
+                <span style="display:block; font-size:11px; color:var(--text-muted);">នៅជំពាក់</span>
+                <strong style="font-size:13px; color:${owed > 0 ? 'var(--danger)' : 'var(--primary)'};">${U.formatRiel(owed)}</strong>
+              </div>
+            </div>
+
             <div class="item-row-actions">
+              <button type="button" class="btn btn-xs btn-primary" data-ledger="${sup.id}">🧾 វិក្កយបត្រ &amp; ផ្ទៀងផ្ទាត់ការសង</button>
               <button type="button" class="btn btn-xs btn-outline" data-edit="${sup.id}">✏️ កែសម្រួល</button>
               <button type="button" class="btn btn-xs btn-soft-danger" data-del="${sup.id}">🗑️ លុប</button>
             </div>
@@ -4638,6 +5255,10 @@ img {
       }
     });
 
+    container.querySelectorAll('[data-ledger]').forEach(btn => {
+      btn.addEventListener('click', () => openSupplierLedgerModal(btn.getAttribute('data-ledger')));
+    });
+
     container.querySelectorAll('[data-edit]').forEach(btn => {
       btn.addEventListener('click', () => {
         const sup = state.suppliers.find(x => x.id === btn.getAttribute('data-edit'));
@@ -4649,7 +5270,13 @@ img {
       btn.addEventListener('click', async () => {
         const sup = state.suppliers.find(x => x.id === btn.getAttribute('data-del'));
         if (!sup) return;
-        if (!confirm(`តើអ្នកចង់លុបអ្នកបោះដុំ "${sup.name}" មែនទេ?`)) return;
+        const ok = await U.confirmModal({
+          title: '🗑️ បញ្ជាក់ការលុប',
+          message: `តើអ្នកចង់លុបអ្នកបោះដុំ "${sup.name}" មែនទេ?`,
+          confirmText: 'លុបចេញ',
+          danger: true
+        });
+        if (!ok) return;
         state.suppliers = state.suppliers.filter(x => x.id !== sup.id);
         await S.saveState();
         U.showToast('បានលុបអ្នកបោះដុំរួចរាល់', 'success');
@@ -4659,7 +5286,7 @@ img {
   }
 
   window.VeggieApp.Modules = window.VeggieApp.Modules || {};
-  window.VeggieApp.Modules.suppliers = { render };
+  window.VeggieApp.Modules.suppliers = { render, openSupplierLedgerModal };
 })();
 
 
@@ -6799,12 +7426,15 @@ img {
       </div>
     `;
 
-    // Lock Now
+    // Lock Now (always asks confirmation first)
     const lockBtn = container.querySelector('#set-lock-now');
     if (lockBtn) {
       lockBtn.addEventListener('click', () => {
-        S.clearSessionUser();
-        window.VeggieApp.checkAuthGate();
+        if (window.VeggieApp.confirmLogout) window.VeggieApp.confirmLogout();
+        else {
+          S.clearSessionUser();
+          window.VeggieApp.checkAuthGate();
+        }
       });
     }
 
@@ -7036,6 +7666,20 @@ img {
   };
 
   let currentRoute = 'home';
+  let allowExit = false;
+
+  async function confirmLogout() {
+    const ok = await U.confirmModal({
+      title: '🔒 បញ្ជាក់ការចាកចេញ / ចាក់សោ',
+      message: 'តើអ្នកពិតជាចង់ចាកចេញពីគណនី និងចាក់សោកម្មវិធីមែនទេ?',
+      confirmText: '🔒 ចាកចេញ / ចាក់សោ',
+      cancelText: 'បោះបង់',
+      danger: true
+    });
+    if (!ok) return;
+    S.clearSessionUser();
+    checkAuthGate();
+  }
 
   function updateHeader() {
     const state = S.getState();
@@ -7195,10 +7839,7 @@ img {
     if (logoBtn) logoBtn.addEventListener('click', () => navigate('home'));
     if (homeBtn) homeBtn.addEventListener('click', () => navigate('home'));
     if (lockBtn) {
-      lockBtn.addEventListener('click', () => {
-        S.clearSessionUser();
-        checkAuthGate();
-      });
+      lockBtn.addEventListener('click', () => confirmLogout());
     }
     if (syncBtn) {
       syncBtn.addEventListener('click', () => {
@@ -7207,6 +7848,45 @@ img {
         }
       });
     }
+
+    // Confirm before leaving/closing tab or pressing Android Back button on Home
+    window.addEventListener('beforeunload', e => {
+      if (allowExit) return;
+      e.preventDefault();
+      e.returnValue = '';
+    });
+
+    try {
+      history.replaceState({ kvpRoot: true }, '');
+      history.pushState({ kvpGuard: true }, '');
+      window.addEventListener('popstate', async () => {
+        if (allowExit) return;
+        const modalBackdrop = document.getElementById('app-modal');
+        if (modalBackdrop && !modalBackdrop.classList.contains('hidden')) {
+          U.closeModal();
+          history.pushState({ kvpGuard: true }, '');
+          return;
+        }
+        if (currentRoute !== 'home') {
+          navigate('home');
+          history.pushState({ kvpGuard: true }, '');
+          return;
+        }
+        const ok = await U.confirmModal({
+          title: '🚪 បញ្ជាក់ការចាកចេញ',
+          message: 'តើអ្នកពិតជាចង់ចាកចេញពីកម្មវិធីមែនទេ?',
+          confirmText: '🚪 ចាកចេញ',
+          cancelText: 'នៅប្រើបន្ត',
+          danger: true
+        });
+        if (ok) {
+          allowExit = true;
+          history.back();
+        } else {
+          history.pushState({ kvpGuard: true }, '');
+        }
+      });
+    } catch (_) {}
 
     // Attach PWA manifest & Service Worker when served via http/https (avoids file:// CORS warning)
     if (location.protocol === 'http:' || location.protocol === 'https:') {
@@ -7232,6 +7912,7 @@ img {
   window.VeggieApp.refreshCurrentView = refreshCurrentView;
   window.VeggieApp.updateHeader = updateHeader;
   window.VeggieApp.checkAuthGate = checkAuthGate;
+  window.VeggieApp.confirmLogout = confirmLogout;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

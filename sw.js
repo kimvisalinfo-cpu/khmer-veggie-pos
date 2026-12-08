@@ -1,4 +1,4 @@
-const CACHE_NAME = 'khmer-veggie-pos-pages-v1';
+const CACHE_NAME = 'khmer-veggie-pos-pages-v2';
 const ASSETS = ['./', './index.html', './manifest.json'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -9,15 +9,12 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
   e.respondWith(
-    caches.match(e.request).then(cached => {
-      const net = fetch(e.request).then(res => {
-        if (res && res.status === 200) {
-          const cp = res.clone();
-          caches.open(CACHE_NAME).then(c => c.put(e.request, cp));
-        }
-        return res;
-      }).catch(() => cached);
-      return cached || net;
-    })
+    fetch(e.request).then(res => {
+      if (res && res.status === 200) {
+        const cp = res.clone();
+        caches.open(CACHE_NAME).then(c => c.put(e.request, cp));
+      }
+      return res;
+    }).catch(() => caches.match(e.request))
   );
 });
