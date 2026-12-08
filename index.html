@@ -421,6 +421,7 @@ img {
 .launcher-tile[data-route="customers"] .launcher-icon { background: #f5f3ff; }
 .launcher-tile[data-route="price-card"] .launcher-icon { background: #ecfeff; }
 .launcher-tile[data-route="pos"] .launcher-icon { background: #fef3c7; }
+.launcher-tile[data-route="quick-scan"] .launcher-icon { background: #d1fae5; }
 .launcher-tile[data-route="purchases"] .launcher-icon { background: #f0f9ff; }
 .launcher-tile[data-route="debts"] .launcher-icon { background: #fef2f2; }
 .launcher-tile[data-route="settings"] .launcher-icon { background: #f1f5f9; }
@@ -3921,6 +3922,7 @@ img {
     { route: 'customers', icon: '👥', title: 'អតិថិជន' },
     { route: 'price-card', icon: '💬', title: 'ផ្ញើតម្លៃ' },
     { route: 'pos', icon: '🛒', title: 'លក់ & វិក្កយបត្រ' },
+    { route: 'quick-scan', icon: '📷', title: 'ស្កេនលក់' },
     { route: 'purchases', icon: '🚚', title: 'ទិញចូល' },
     { route: 'debts', icon: '💳', title: 'បំណុល', badgeKey: 'unpaidDebts' },
     { route: 'settings', icon: '⚙️', title: 'ការកំណត់ & ឯកសារ' }
@@ -4009,6 +4011,22 @@ img {
     container.querySelectorAll('.launcher-tile').forEach(btn => {
       btn.addEventListener('click', () => {
         const route = btn.getAttribute('data-route');
+        if (route === 'quick-scan') {
+          if (window.VeggieApp.Barcode) {
+            window.VeggieApp.Barcode.openCameraScannerModal({
+              continuous: false,
+              onDetected: code => {
+                window.VeggieApp.navigate('pos');
+                if (window.VeggieApp.Modules.pos && window.VeggieApp.Modules.pos.handleBarcodeScan) {
+                  window.VeggieApp.Modules.pos.handleBarcodeScan(code);
+                }
+              }
+            });
+          } else {
+            window.VeggieApp.navigate('pos');
+          }
+          return;
+        }
         window.VeggieApp.navigate(route);
       });
     });
@@ -6548,7 +6566,7 @@ img {
   }
 
   window.VeggieApp.Modules = window.VeggieApp.Modules || {};
-  window.VeggieApp.Modules.pos = { render, openInvoiceModal };
+  window.VeggieApp.Modules.pos = { render, openInvoiceModal, handleBarcodeScan };
 })();
 
 
