@@ -424,6 +424,7 @@ img {
 .launcher-tile[data-route="quick-scan"] .launcher-icon { background: #d1fae5; }
 .launcher-tile[data-route="purchases"] .launcher-icon { background: #f0f9ff; }
 .launcher-tile[data-route="debts"] .launcher-icon { background: #fef2f2; }
+.launcher-tile[data-route="reports"] .launcher-icon { background: #eef2ff; }
 .launcher-tile[data-route="settings"] .launcher-icon { background: #f1f5f9; }
 
 .launcher-title {
@@ -1557,6 +1558,52 @@ img {
   .thermal-receipt .tr-qr-wrap { text-align: center; margin: 8px 0; }
   .thermal-receipt .tr-qr-wrap img { width: 42mm; max-width: 90%; height: auto; margin: 0 auto; }
   .thermal-receipt .tr-foot { font-size: 11px; margin-top: 4px; }
+
+  #print-area.print-report-a4 {
+    position: static !important;
+    padding: 8mm !important;
+    text-align: left !important;
+  }
+  .report-print-sheet {
+    font-family: var(--font-khmer);
+    color: #000;
+    font-size: 13px;
+  }
+  .report-print-sheet h2 {
+    margin: 0 0 4px;
+    font-size: 20px;
+  }
+  .report-print-sheet .rp-meta {
+    font-size: 12px;
+    color: #444;
+    margin-bottom: 10px;
+  }
+  .report-print-sheet .rp-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    background: #f3f4f6;
+    border: 1px solid #cbd5e1;
+    padding: 8px 12px;
+    border-radius: 6px;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  .report-print-sheet .rp-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .report-print-sheet .rp-table th,
+  .report-print-sheet .rp-table td {
+    border: 1px solid #94a3b8;
+    padding: 6px 8px;
+    text-align: left;
+  }
+  .report-print-sheet .rp-table th {
+    background: #e2e8f0;
+    font-weight: 700;
+  }
 }
 
 </style>
@@ -2129,10 +2176,16 @@ img {
       { id: 'sup3', name: 'កសិដ្ឋានបន្លែ មណ្ឌលគិរី', contact: '088 334 556', notes: 'បន្លែសុវត្ថិភាព ប៉េងប៉ោះ និង ការ៉ុត' }
     ];
 
+    const customerGroups = [
+      { id: 'cg1', name: 'ភោជនីយដ្ឋាន & ហាងបាយ', priceType: 'wholesale', note: 'ម៉ូយបោះដុំប្រចាំថ្ងៃ' },
+      { id: 'cg2', name: 'អាជីវករផ្សារ', priceType: 'wholesale', note: 'យកទៅលក់បន្តតាមផ្សារ' },
+      { id: 'cg3', name: 'អតិថិជនទូទៅ (លក់រាយ)', priceType: 'retail', note: 'ទិញប្រើប្រាស់ក្នុងគ្រួសារ' }
+    ];
+
     const customers = [
-      { id: 'cus1', name: 'បងស្រី ចន្ទ្រា (ភោជនីយដ្ឋាន)', contact: '012 889 112', location: 'ផ្លូវ 271 ភ្នំពេញ' },
-      { id: 'cus2', name: 'ហាងបាយ សុខសាន្ត', contact: '096 321 654', location: 'ជិតផ្សារទួលទំពូង' },
-      { id: 'cus3', name: 'មីង ផល្លា', contact: '017 554 321', location: 'ផ្សារកណ្តាល' }
+      { id: 'cus1', name: 'បងស្រី ចន្ទ្រា (ភោជនីយដ្ឋាន)', contact: '012 889 112', location: 'ផ្លូវ 271 ភ្នំពេញ', groupId: 'cg1', platform: 'Telegram' },
+      { id: 'cus2', name: 'ហាងបាយ សុខសាន្ត', contact: '096 321 654', location: 'ជិតផ្សារទួលទំពូង', groupId: 'cg1', platform: 'Facebook / Messenger' },
+      { id: 'cus3', name: 'មីង ផល្លា', contact: '017 554 321', location: 'ផ្សារកណ្តាល', groupId: 'cg2', platform: 'ទូរស័ព្ទ / ផ្ទាល់' }
     ];
 
     const sales = [
@@ -2254,6 +2307,7 @@ img {
       settings,
       vegetables,
       suppliers,
+      customerGroups,
       customers,
       sales,
       purchases,
@@ -2330,6 +2384,7 @@ img {
       }),
       vegetables: vegs,
       suppliers: Array.isArray(raw.suppliers) ? raw.suppliers : [],
+      customerGroups: Array.isArray(raw.customerGroups) ? raw.customerGroups : demo.customerGroups,
       customers: Array.isArray(raw.customers) ? raw.customers : [],
       sales: Array.isArray(raw.sales) ? raw.sales : [],
       purchases: Array.isArray(raw.purchases) ? raw.purchases : [],
@@ -2553,7 +2608,9 @@ img {
         id: U.uid('cus'),
         name: cleanName,
         contact: (contact || '').trim(),
-        location: (location || '').trim()
+        location: (location || '').trim(),
+        groupId: '',
+        platform: 'ទូរស័ព្ទ / ផ្ទាល់'
       });
     }
   }
@@ -2939,7 +2996,8 @@ img {
     codes.push(checksum % 103);
     codes.push(106); // Stop
 
-    let bits = '0000000000'; // Left quiet zone (10 modules)
+    // Generous 14-module white quiet zones on both sides for reliable phone camera scanning
+    let bits = '00000000000000';
     for (let c = 0; c < codes.length; c++) {
       const pat = CODE128_PATTERNS[codes[c]];
       if (!pat) continue;
@@ -2948,12 +3006,12 @@ img {
         bits += (j % 2 === 0 ? '1' : '0').repeat(w);
       }
     }
-    bits += '0000000000'; // Right quiet zone
+    bits += '00000000000000';
     return { clean, bits };
   }
 
   function renderBarcodeSvg(code, opts) {
-    const o = Object.assign({ height: 48, showText: true }, opts || {});
+    const o = Object.assign({ height: 50, showText: true }, opts || {});
     const { clean, bits } = encodeCode128B(code);
     const totalModules = bits.length;
     const textH = o.showText ? 16 : 0;
@@ -2977,7 +3035,7 @@ img {
       : '';
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalModules} ${totalH}" preserveAspectRatio="xMidYMid meet" style="width:100%; max-width:240px; height:auto; display:block; margin:0 auto; background:#fff; border-radius:4px;">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalModules} ${totalH}" shape-rendering="crispEdges" preserveAspectRatio="xMidYMid meet" style="width:100%; max-width:250px; height:auto; display:block; margin:0 auto; background:#fff; border-radius:4px;">
         <rect x="0" y="0" width="${totalModules}" height="${totalH}" fill="#fff"/>
         ${rects}
         ${labelHtml}
@@ -2985,13 +3043,17 @@ img {
     `;
   }
 
+  // Exact integer pixel module rendering (ZERO Math.ceil bar bleeding!)
   function drawBarcodeOnCanvas(ctx, code, x, y, width, height) {
     const { clean, bits } = encodeCode128B(code);
-    const barH = Math.max(24, height - 24);
-    const modW = width / bits.length;
+    const barH = Math.max(30, height - 26);
 
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(x, y, width, height);
+
+    const modW = Math.max(1, Math.floor(width / bits.length));
+    const drawnW = modW * bits.length;
+    const startX = Math.round(x + (width - drawnW) / 2);
 
     ctx.fillStyle = '#000000';
     let i = 0;
@@ -2999,7 +3061,7 @@ img {
       if (bits[i] === '1') {
         let len = 1;
         while (i + len < bits.length && bits[i + len] === '1') len++;
-        ctx.fillRect(x + i * modW, y + 4, Math.ceil(len * modW), barH);
+        ctx.fillRect(startX + i * modW, y + 4, len * modW, barH);
         i += len;
       } else {
         i++;
@@ -3007,27 +3069,27 @@ img {
     }
 
     ctx.fillStyle = '#111111';
-    ctx.font = '700 18px monospace';
+    ctx.font = '700 19px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(clean, x + width / 2, y + barH + 15);
+    ctx.fillText(clean, x + width / 2, y + barH + 16);
     ctx.textAlign = 'left';
   }
 
-  // High-Res Printable PNG Barcode Menu Sheet (3 columns)
+  // High-Res Printable PNG Barcode Menu Sheet (2 spacious columns for ultra-accurate camera scanning!)
   function renderBarcodeSheetCanvas(canvas, items) {
     if (!canvas) return;
     const state = S.getState();
     const FONT = "'Kantumruy Pro', 'Noto Sans Khmer', 'Khmer OS Battambang', 'Leelawadee UI', sans-serif";
     const W = 1200;
-    const pad = 34;
-    const headerH = 120;
-    const cols = 3;
-    const gap = 18;
+    const pad = 40;
+    const headerH = 124;
+    const cols = 2;
+    const gap = 36;
     const cardW = (W - pad * 2 - gap * (cols - 1)) / cols;
-    const cardH = 210;
+    const cardH = 228;
     const rows = Math.max(1, Math.ceil(items.length / cols));
-    const H = headerH + 26 + rows * cardH + (rows - 1) * gap + 40;
+    const H = headerH + 30 + rows * cardH + (rows - 1) * gap + 44;
 
     canvas.width = W;
     canvas.height = H;
@@ -3051,43 +3113,43 @@ img {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
       const x = pad + col * (cardW + gap);
-      const y = headerH + 26 + row * (cardH + gap);
+      const y = headerH + 30 + row * (cardH + gap);
 
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, cardW, cardH);
 
       ctx.fillStyle = '#15241b';
-      ctx.font = `700 23px ${FONT}`;
+      ctx.font = `700 25px ${FONT}`;
       ctx.textAlign = 'center';
-      ctx.fillText(`${v.emoji || '🥬'} ${v.name}`, x + cardW / 2, y + 30, cardW - 20);
+      ctx.fillText(`${v.emoji || '🥬'} ${v.name}`, x + cardW / 2, y + 32, cardW - 24);
 
       ctx.fillStyle = '#15803d';
-      ctx.font = `700 18px ${FONT}`;
-      ctx.fillText(`បោះដុំ ${U.formatRiel(v.wholesalePrice)} | រាយ ${U.formatRiel(v.retailPrice)} / ${v.unit}`, x + cardW / 2, y + 60, cardW - 18);
+      ctx.font = `700 19px ${FONT}`;
+      ctx.fillText(`បោះដុំ ${U.formatRiel(v.wholesalePrice)}  |  រាយ ${U.formatRiel(v.retailPrice)} / ${v.unit}`, x + cardW / 2, y + 64, cardW - 24);
       ctx.textAlign = 'left';
 
-      drawBarcodeOnCanvas(ctx, v.barcode || '8840000', x + 16, y + 78, cardW - 32, 118);
+      drawBarcodeOnCanvas(ctx, v.barcode || '8840000', x + 22, y + 84, cardW - 44, 130);
     });
   }
 
   // Offline Supermarket Scanner Beep via Web Audio API
-  function playScanBeep() {
+  function playScanBeep(isError) {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(1480, ctx.currentTime);
+      osc.type = isError ? 'sawtooth' : 'sine';
+      osc.frequency.setValueAtTime(isError ? 340 : 1560, ctx.currentTime);
       gain.gain.setValueAtTime(0.16, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (isError ? 0.22 : 0.11));
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();
-      osc.stop(ctx.currentTime + 0.13);
-      setTimeout(() => ctx.close().catch(() => {}), 250);
+      osc.stop(ctx.currentTime + (isError ? 0.24 : 0.12));
+      setTimeout(() => ctx.close().catch(() => {}), 300);
     } catch (_) {}
   }
 
@@ -3109,7 +3171,7 @@ img {
             បោះដុំ ${U.formatRiel(v.wholesalePrice)} • រាយ ${U.formatRiel(v.retailPrice)} / ${U.escapeHtml(v.unit)}
           </div>
           <div class="barcode-svg-box">
-            ${renderBarcodeSvg(v.barcode, { height: 44, showText: true })}
+            ${renderBarcodeSvg(v.barcode, { height: 48, showText: true })}
           </div>
           ${typeof onSelectCode === 'function' ? `
             <button type="button" class="btn btn-xs btn-primary btn-block" style="margin-top:6px;" data-bm-pick="${U.escapeHtml(v.barcode)}" ${U.roundQty(v.stock) <= 0 ? 'disabled' : ''}>
@@ -3162,8 +3224,7 @@ img {
         grid.querySelectorAll('[data-bm-pick]').forEach(btn => {
           btn.addEventListener('click', () => {
             const code = btn.getAttribute('data-bm-pick');
-            playScanBeep();
-            U.closeModal();
+            playScanBeep(false);
             onSelectCode(code);
           });
         });
@@ -3195,17 +3256,67 @@ img {
     });
   }
 
-  // Phone Camera Barcode Scanner Modal (100% Offline via Native Android Chrome BarcodeDetector + Manual Fallback)
+  // Pick ONLY the barcode centered inside the green target reticle (prevents reading neighboring codes!)
+  function pickTargetBarcode(barcodes, videoW, videoH) {
+    if (!barcodes || barcodes.length === 0) return null;
+    if (!videoW || !videoH) return barcodes[0];
+
+    const rxMin = videoW * 0.11;
+    const rxMax = videoW * 0.89;
+    const ryMin = videoH * 0.24;
+    const ryMax = videoH * 0.76;
+    const vCx = videoW / 2;
+    const vCy = videoH / 2;
+
+    let best = null;
+    let bestDist = Infinity;
+
+    for (const bc of barcodes) {
+      const val = (bc.rawValue || '').trim();
+      if (!val) continue;
+      const bb = bc.boundingBox;
+      if (!bb) {
+        if (!best) best = bc;
+        continue;
+      }
+      const cx = bb.x + bb.width / 2;
+      const cy = bb.y + bb.height / 2;
+      // Must have center inside the green target zone
+      if (cx < rxMin || cx > rxMax || cy < ryMin || cy > ryMax) continue;
+      const dist = Math.hypot(cx - vCx, cy - vCy);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = bc;
+      }
+    }
+    return best;
+  }
+
+  // Phone Camera Barcode Scanner Modal:
+  // - Accurate center-reticle filtering + 2-frame agreement (prevents misreads!)
+  // - After scanning, prompts user for exact quantity («តើអ្នកកំណត់ចំនួនទំនិញប៉ុន្មាន?»)
+  // - Continuous multi-item scanning by default with live scanned cart bar!
   function openCameraScannerModal(options) {
     const opts = options || {};
     const onDetected = opts.onDetected || function () {};
-    const continuous = !!opts.continuous;
+    const lookupItem = opts.lookupItem || null;
+    const onFinish = opts.onFinish || null;
+    const onCheckoutNow = opts.onCheckoutNow || null;
+    const getCartSummary = opts.getCartSummary || null;
+    let continuous = opts.continuous !== false; // Default TRUE for smooth continuous scanning!
 
     let stream = null;
     let rafId = null;
     let stopped = false;
-    let lastCode = '';
-    let lastTime = 0;
+    let pausedForQty = false;
+
+    // 2-frame confirmation + smart cooldown state
+    let candidateCode = '';
+    let candidateFrames = 0;
+    let lastAcceptedCode = '';
+    let lastAcceptedTime = 0;
+    let lastAnyScanTime = 0;
+    let scanCount = 0;
 
     function stopCamera() {
       stopped = true;
@@ -3223,68 +3334,330 @@ img {
 
     U.openModal(`
       <div class="modal-header">
-        <h3 class="modal-title">📷 ស្កេន Barcode តាមទូរស័ព្ទ</h3>
+        <h3 class="modal-title">📷 ស្កេន Barcode (ស្កេនបន្តបន្ទាប់)</h3>
         <button type="button" class="modal-close" id="scan-close-x">✕</button>
       </div>
 
-      <div class="scanner-viewport">
-        <video id="scan-video" autoplay playsinline muted class="scanner-video"></video>
-        <div class="scanner-reticle">
-          <div class="scanner-laser"></div>
+      <div id="scan-cam-area">
+        <div class="scanner-viewport">
+          <video id="scan-video" autoplay playsinline muted class="scanner-video"></video>
+          <div class="scanner-reticle">
+            <div class="scanner-laser"></div>
+          </div>
+          <div id="scan-status" class="scanner-status">កំពុងបើកកាមេរ៉ា...</div>
         </div>
-        <div id="scan-status" class="scanner-status">កំពុងបើកកាមេរ៉ា...</div>
       </div>
+
+      <!-- Inline Quantity Prompt Panel shown right after scanning a valid barcode -->
+      <div id="scan-qty-panel" class="hidden" style="background:#ffffff; border:2px solid var(--primary); border-radius:14px; padding:13px; margin-top:8px; box-shadow:var(--shadow-md);">
+        <div id="sq-item-head" style="display:flex; align-items:center; gap:10px; margin-bottom:10px;"></div>
+        <div style="font-weight:800; font-size:14.5px; color:var(--primary-dark); margin-bottom:8px;">
+          ⚖️ តើអ្នកកំណត់ចំនួនទំនិញប៉ុន្មាន?
+        </div>
+        <form id="sq-form" novalidate>
+          <div style="display:flex; align-items:center; gap:7px; margin-bottom:8px;">
+            <button id="sq-dec" type="button" class="btn btn-outline" style="width:46px; font-size:20px; padding:0;">−</button>
+            <input id="sq-input" type="number" inputmode="decimal" step="any" min="0" class="input" style="flex:1; text-align:center; font-size:20px; font-weight:800;" value="1" required>
+            <button id="sq-inc" type="button" class="btn btn-outline" style="width:46px; font-size:20px; padding:0;">+</button>
+          </div>
+          <div id="sq-quick-chips" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;"></div>
+          <div id="sq-sub-preview" style="font-size:13.5px; font-weight:700; color:var(--blue); margin-bottom:10px;"></div>
+          <div style="display:flex; gap:8px;">
+            <button id="sq-cancel" type="button" class="btn btn-sm btn-outline" style="flex:0.8;">បោះបង់</button>
+            <button type="submit" class="btn btn-sm btn-primary" style="flex:1.4; min-height:44px; font-size:14.5px;">✅ បញ្ចូល &amp; ស្កេនបន្ត</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Live Continuous Scan Feedback & Cart Bar -->
+      <div id="scan-live-bar" style="background:var(--primary-soft); border:1.5px solid #bbf7d0; border-radius:10px; padding:8px 11px; margin-top:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div id="scan-last-msg" style="font-size:13px; font-weight:700; color:var(--primary-dark);">
+          🎯 ដាក់ Barcode ឱ្យចំប្រអប់ពណ៌បៃតងកណ្តាល
+        </div>
+        <div id="scan-cart-pill" class="badge badge-green" style="font-size:12.5px;">🛒 កន្ត្រក: 0 មុខ</div>
+      </div>
+
+      <label style="display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:700; margin-top:8px; cursor:pointer;">
+        <input id="scan-cont-toggle" type="checkbox" ${continuous ? 'checked' : ''} style="width:18px; height:18px; accent-color:var(--primary);">
+        🔄 ស្កេនបន្តបន្ទាប់ច្រើនមុខ (មិនបិទកាមេរ៉ាក្រោយស្កេន)
+      </label>
 
       <div id="scan-fallback-note" class="hidden" style="background:var(--amber-bg); color:var(--amber); padding:9px 11px; border-radius:10px; font-size:12.5px; margin-top:8px;"></div>
 
-      <form id="scan-manual-form" class="input-row" style="margin-top:10px;">
-        <input id="scan-manual-input" type="text" inputmode="numeric" class="input" placeholder="ឬវាយ/ស្កេនលេខ Barcode (ឧ. 8840001)...">
-        <button type="submit" class="btn btn-primary" style="white-space:nowrap;">បញ្ចូល</button>
+      <form id="scan-manual-form" class="input-row" style="margin-top:8px;">
+        <input id="scan-manual-input" type="text" inputmode="numeric" class="input" style="min-height:40px;" placeholder="ឬវាយលេខ Barcode (ឧ. 8840001) រួចបញ្ចូល...">
+        <button type="submit" class="btn btn-sm btn-primary" style="white-space:nowrap;">+ បន្ថែម</button>
       </form>
 
-      <div style="display:flex; gap:8px; margin-top:10px;">
-        <button id="scan-open-menu" type="button" class="btn btn-sm btn-soft-blue" style="flex:1;">🏷️ បើក Menu Barcode</button>
-        <button id="scan-close-btn" type="button" class="btn btn-sm btn-outline">បិទ</button>
+      <div style="display:flex; flex-wrap:wrap; gap:7px; margin-top:10px;">
+        <button id="scan-done-cart" type="button" class="btn btn-sm btn-primary" style="flex:1;">✅ រួចរាល់ (មើលកន្ត្រកលក់)</button>
+        ${typeof onCheckoutNow === 'function' ? `<button id="scan-checkout-now" type="button" class="btn btn-sm btn-blue" style="flex:1;">🧾 ចេញវិក្កយបត្រភ្លាម</button>` : ''}
+      </div>
+
+      <div style="display:flex; gap:8px; margin-top:7px;">
+        <button id="scan-open-menu" type="button" class="btn btn-xs btn-soft-blue" style="flex:1;">🏷️ បើក Menu Barcode</button>
+        <button id="scan-close-btn" type="button" class="btn btn-xs btn-outline">បិទ</button>
       </div>
     `, async box => {
       const video = box.querySelector('#scan-video');
       const statusEl = box.querySelector('#scan-status');
+      const lastMsgEl = box.querySelector('#scan-last-msg');
+      const cartPillEl = box.querySelector('#scan-cart-pill');
       const fallbackNote = box.querySelector('#scan-fallback-note');
       const manualInput = box.querySelector('#scan-manual-input');
+      const contToggle = box.querySelector('#scan-cont-toggle');
 
-      function closeAndCleanup() {
+      // Quantity prompt elements
+      const qtyPanel = box.querySelector('#scan-qty-panel');
+      const sqHead = box.querySelector('#sq-item-head');
+      const sqForm = box.querySelector('#sq-form');
+      const sqInput = box.querySelector('#sq-input');
+      const sqDec = box.querySelector('#sq-dec');
+      const sqInc = box.querySelector('#sq-inc');
+      const sqChips = box.querySelector('#sq-quick-chips');
+      const sqSubPreview = box.querySelector('#sq-sub-preview');
+      const sqCancel = box.querySelector('#sq-cancel');
+
+      let activePendingItem = null;
+
+      function refreshSummaryPill() {
+        if (typeof getCartSummary === 'function' && cartPillEl) {
+          const sum = getCartSummary();
+          cartPillEl.textContent = `🛒 កន្ត្រក: ${sum.count} មុខ • ${U.formatRiel(sum.total)}`;
+        } else if (cartPillEl) {
+          cartPillEl.textContent = `ស្កេនបាន: ${scanCount}`;
+        }
+      }
+      refreshSummaryPill();
+
+      function closeAndCleanup(runFinish) {
         stopCamera();
         U.closeModal();
+        if (runFinish && typeof onFinish === 'function') onFinish();
       }
 
-      // Hook backdrop click too
       const backdrop = document.getElementById('app-modal');
       if (backdrop) {
         backdrop.onclick = e => {
-          if (e.target === backdrop) closeAndCleanup();
+          if (e.target === backdrop) closeAndCleanup(true);
         };
       }
-      box.querySelector('#scan-close-x').addEventListener('click', closeAndCleanup);
-      box.querySelector('#scan-close-btn').addEventListener('click', closeAndCleanup);
+      box.querySelector('#scan-close-x').addEventListener('click', () => closeAndCleanup(true));
+      box.querySelector('#scan-close-btn').addEventListener('click', () => closeAndCleanup(true));
+      box.querySelector('#scan-done-cart').addEventListener('click', () => closeAndCleanup(true));
+
+      const checkoutBtn = box.querySelector('#scan-checkout-now');
+      if (checkoutBtn) {
+        checkoutBtn.addEventListener('click', () => {
+          stopCamera();
+          U.closeModal();
+          onCheckoutNow();
+        });
+      }
+
+      contToggle.addEventListener('change', () => {
+        continuous = contToggle.checked;
+      });
 
       box.querySelector('#scan-open-menu').addEventListener('click', () => {
         stopCamera();
-        openBarcodeMenuModal(code => onDetected(code));
+        openBarcodeMenuModal(code => onDetected(code, { fromMenu: true }));
       });
 
-      box.querySelector('#scan-manual-form').addEventListener('submit', e => {
+      function resumeAfterQty() {
+        activePendingItem = null;
+        qtyPanel.classList.add('hidden');
+        pausedForQty = false;
+        candidateCode = '';
+        candidateFrames = 0;
+        lastAnyScanTime = Date.now();
+        lastAcceptedTime = Date.now();
+        if (statusEl) statusEl.textContent = '🎯 តម្រង់ Barcode ទំនិញបន្ទាប់...';
+      }
+
+      function updateSqPreview() {
+        if (!activePendingItem) return;
+        const q = U.parseQty(sqInput.value);
+        const sub = Math.round(q * activePendingItem.unitPrice);
+        sqSubPreview.textContent = `តម្លៃប៉ាន់ស្មាន: ${U.formatQty(q)} ${activePendingItem.veg.unit} × ${U.formatRiel(activePendingItem.unitPrice)} = ${U.formatRiel(sub)}`;
+      }
+
+      sqInput.addEventListener('input', () => {
+        if (!activePendingItem) return;
+        const maxQ = activePendingItem.remainingCanAdd;
+        const q = U.parseQty(sqInput.value);
+        if (q > maxQ) {
+          sqInput.value = maxQ;
+          U.showToast(`ស្តុកអាចបន្ថែមបានត្រឹមតែ ${U.formatQty(maxQ)} ${activePendingItem.veg.unit} ប៉ុណ្ណោះ!`, 'warn');
+        }
+        updateSqPreview();
+      });
+
+      sqDec.addEventListener('click', () => {
+        if (!activePendingItem) return;
+        const q = Math.max(0.5, U.roundQty(U.parseQty(sqInput.value) - 1));
+        sqInput.value = Math.min(q, activePendingItem.remainingCanAdd);
+        updateSqPreview();
+      });
+
+      sqInc.addEventListener('click', () => {
+        if (!activePendingItem) return;
+        const maxQ = activePendingItem.remainingCanAdd;
+        const next = U.roundQty(U.parseQty(sqInput.value) + 1);
+        sqInput.value = Math.min(maxQ, next);
+        updateSqPreview();
+      });
+
+      sqCancel.addEventListener('click', () => {
+        resumeAfterQty();
+      });
+
+      sqForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!activePendingItem) return;
+        const q = U.parseQty(sqInput.value);
+        const maxQ = activePendingItem.remainingCanAdd;
+        if (q <= 0) {
+          U.showToast('សូមបញ្ចូលចំនួនទំនិញឱ្យធំជាង 0!', 'error');
+          sqInput.focus();
+          return;
+        }
+        if (q > maxQ) {
+          sqInput.value = maxQ;
+          U.showToast(`ស្តុកអាចបន្ថែមបានត្រឹមតែ ${U.formatQty(maxQ)} ${activePendingItem.veg.unit} ប៉ុណ្ណោះ!`, 'error');
+          return;
+        }
+
+        const pendingCode = activePendingItem.code;
+        const result = await onDetected(pendingCode, { continuous, qty: q });
+        if (result && result.ok) {
+          scanCount++;
+          playScanBeep(false);
+          if (lastMsgEl) {
+            lastMsgEl.style.color = 'var(--primary-dark)';
+            lastMsgEl.textContent = `✅ +${U.formatQty(q)} ${result.name} (ក្នុងកន្ត្រកសរុប ${U.formatQty(result.qtyInCart)} ${result.unit})`;
+          }
+          refreshSummaryPill();
+          if (result.closedScanner || !continuous) {
+            closeAndCleanup(false);
+            return;
+          }
+          resumeAfterQty();
+        } else {
+          playScanBeep(true);
+          if (lastMsgEl) {
+            lastMsgEl.style.color = 'var(--danger)';
+            lastMsgEl.textContent = (result && result.message) || 'មិនអាចបញ្ចូលទំនិញបានទេ';
+          }
+          resumeAfterQty();
+        }
+      });
+
+      function showQuantityPromptForItem(code, info) {
+        pausedForQty = true;
+        activePendingItem = Object.assign({ code }, info);
+        const veg = info.veg;
+        const maxQ = info.remainingCanAdd;
+        const defaultQ = maxQ >= 1 ? 1 : maxQ;
+
+        const thumbHtml = veg.photo
+          ? `<img src="${veg.photo}" alt="${U.escapeHtml(veg.name)}">`
+          : U.escapeHtml(veg.emoji || '🥬');
+
+        sqHead.innerHTML = `
+          <div class="veg-thumb" style="width:52px; height:52px; font-size:26px;">${thumbHtml}</div>
+          <div style="min-width:0; flex:1;">
+            <div style="font-weight:800; font-size:15.5px;">${U.escapeHtml(veg.name)} <span style="font-size:12px; color:var(--text-muted); font-weight:600;">(${U.escapeHtml(code)})</span></div>
+            <div style="font-size:12.5px; color:var(--text-muted);">
+              តម្លៃ: <strong style="color:var(--primary);">${U.formatRiel(info.unitPrice)} / ${U.escapeHtml(veg.unit)}</strong>
+              • អាចបន្ថែមបាន: <strong>${U.formatQty(maxQ)} ${U.escapeHtml(veg.unit)}</strong>
+            </div>
+          </div>
+        `;
+
+        sqInput.value = defaultQ;
+        sqInput.max = maxQ;
+
+        const presets = [0.5, 1, 2, 5, 10];
+        sqChips.innerHTML = presets.map(v => `
+          <button type="button" class="btn btn-xs btn-outline" data-sq-val="${v}" ${v > maxQ ? 'disabled' : ''}>${v} ${U.escapeHtml(veg.unit)}</button>
+        `).join('') + `<button type="button" class="btn btn-xs btn-soft-amber" data-sq-val="${maxQ}">ទាំងអស់ (${U.formatQty(maxQ)})</button>`;
+
+        sqChips.querySelectorAll('[data-sq-val]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            sqInput.value = btn.getAttribute('data-sq-val');
+            updateSqPreview();
+          });
+        });
+
+        updateSqPreview();
+        qtyPanel.classList.remove('hidden');
+        if (statusEl) statusEl.textContent = `⏸️ កំពុងកំណត់ចំនួន: ${veg.name}`;
+        setTimeout(() => {
+          sqInput.focus();
+          sqInput.select();
+        }, 60);
+      }
+
+      async function processScannedCode(rawCode) {
+        if (typeof lookupItem === 'function') {
+          const info = lookupItem(rawCode);
+          if (!info || !info.found) {
+            playScanBeep(true);
+            if (lastMsgEl) {
+              lastMsgEl.style.color = 'var(--danger)';
+              lastMsgEl.textContent = `❌ រកមិនឃើញទំនិញមានកូដ "${rawCode}" ទេ!`;
+            }
+            return false;
+          }
+          if (info.remainingCanAdd <= 0) {
+            playScanBeep(true);
+            if (lastMsgEl) {
+              lastMsgEl.style.color = 'var(--danger)';
+              lastMsgEl.textContent = `⚠️ "${info.veg.name}" អស់ស្តុក ឬ ដល់កម្រិតស្តុកអតិបរមាហើយ!`;
+            }
+            return false;
+          }
+          playScanBeep(false);
+          showQuantityPromptForItem(rawCode, info);
+          return false;
+        }
+
+        // Direct fallback if no lookupItem provided
+        const result = await onDetected(rawCode, { continuous });
+        if (result && result.ok) {
+          scanCount++;
+          playScanBeep(false);
+          if (lastMsgEl) {
+            lastMsgEl.style.color = 'var(--primary-dark)';
+            lastMsgEl.textContent = `✅ +1 ${result.name} (${rawCode}) — ក្នុងកន្ត្រក ${U.formatQty(result.qtyInCart)} ${result.unit}`;
+          }
+          refreshSummaryPill();
+          if (result.closedScanner || !continuous) {
+            closeAndCleanup(false);
+            return true;
+          }
+        } else {
+          playScanBeep(true);
+          if (lastMsgEl) {
+            lastMsgEl.style.color = 'var(--danger)';
+            lastMsgEl.textContent = (result && result.message) || `❌ រកមិនឃើញកូដ "${rawCode}"`;
+          }
+        }
+        return false;
+      }
+
+      box.querySelector('#scan-manual-form').addEventListener('submit', async e => {
         e.preventDefault();
         const code = manualInput.value.trim();
         if (!code) return;
-        playScanBeep();
         manualInput.value = '';
-        if (!continuous) closeAndCleanup();
-        onDetected(code);
+        await processScannedCode(code);
       });
 
       if (!supportsMedia) {
-        statusEl.textContent = 'មិនអាចបើកកាមេរ៉ាបានទេ (ត្រូវការ HTTPS ឬ localhost លើទូរស័ព្ទ)';
-        fallbackNote.textContent = '💡 ប្រសិនបើបើកតាម file:// ឬ HTTP LAN កាមេរ៉ាអាចត្រូវបាន Browser រារាំង។ អ្នកអាចវាយលេខ Barcode ខាងក្រោម, ប្រើម៉ាស៊ីនស្កេន USB/Bluetooth ឬចុច «🏷️ បើក Menu Barcode»!';
+        statusEl.textContent = 'មិនអាចបើកកាមេរ៉ាបានទេ (ត្រូវការ HTTPS ឬ localhost)';
+        fallbackNote.textContent = '💡 អ្នកអាចវាយលេខ Barcode ខាងក្រោម, ប្រើម៉ាស៊ីនស្កេន USB/Bluetooth ឬចុច «🏷️ បើក Menu Barcode»!';
         fallbackNote.classList.remove('hidden');
         manualInput.focus();
         return;
@@ -3292,7 +3665,12 @@ img {
 
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            focusMode: { ideal: 'continuous' }
+          },
           audio: false
         });
         if (stopped) {
@@ -3303,15 +3681,15 @@ img {
         await video.play();
       } catch (err) {
         statusEl.textContent = 'មិនទាន់មានសិទ្ធិបើកកាមេរ៉ា ឬ គ្មានកាមេរ៉ា';
-        fallbackNote.textContent = '💡 សូមអនុញ្ញាតសិទ្ធិកាមេរ៉ា ឬ ប្រើប្រអប់បញ្ចូលកូដ Barcode / Menu Barcode ខាងក្រោមជំនួស។';
+        fallbackNote.textContent = '💡 សូមអនុញ្ញាតសិទ្ធិកាមេរ៉ា ឬ ប្រើប្រអប់វាយកូដ Barcode / Menu Barcode ខាងក្រោមជំនួស។';
         fallbackNote.classList.remove('hidden');
         manualInput.focus();
         return;
       }
 
       if (!supportsDetector) {
-        statusEl.textContent = 'កាមេរ៉ាបើកហើយ — Browser នេះមិនទាន់គាំទ្រ BarcodeDetector ស្វ័យប្រវត្តិទេ';
-        fallbackNote.textContent = '💡 លើទូរស័ព្ទ Android សូមប្រើ Google Chrome ជំនាន់ថ្មីដើម្បីស្កេនកាមេរ៉ាស្វ័យប្រវត្តិ (Offline 100%) ឬប្រើម៉ាស៊ីនស្កេន Barcode / Menu Barcode ខាងក្រោម។';
+        statusEl.textContent = 'Browser នេះមិនទាន់គាំទ្រ BarcodeDetector ស្វ័យប្រវត្តិទេ';
+        fallbackNote.textContent = '💡 លើទូរស័ព្ទ Android សូមប្រើ Google Chrome ជំនាន់ថ្មីដើម្បីស្កេនកាមេរ៉ាស្វ័យប្រវត្តិ (Offline 100%) ឬប្រើម៉ាស៊ីនស្កេន / Menu Barcode។';
         fallbackNote.classList.remove('hidden');
         return;
       }
@@ -3325,32 +3703,52 @@ img {
         detector = new window.BarcodeDetector();
       }
 
-      statusEl.textContent = 'តម្រង់កាមេរ៉ាទៅលើ Barcode ទំនិញ...';
+      statusEl.textContent = '🎯 តម្រង់ Barcode ឱ្យចំប្រអប់ពណ៌បៃតង...';
 
+      let busyDetect = false;
       async function scanLoop() {
         if (stopped) return;
-        try {
-          if (video.readyState >= 2) {
+        if (!pausedForQty && !busyDetect && video.readyState >= 2) {
+          busyDetect = true;
+          try {
             const barcodes = await detector.detect(video);
-            if (barcodes && barcodes.length > 0) {
-              const raw = (barcodes[0].rawValue || '').trim();
-              const now = Date.now();
-              if (raw && (raw !== lastCode || now - lastTime > 1600)) {
-                lastCode = raw;
-                lastTime = now;
-                playScanBeep();
-                statusEl.textContent = `✅ ស្កេនបាន: ${raw}`;
-                if (!continuous) {
-                  closeAndCleanup();
-                  onDetected(raw);
-                  return;
+            const target = pickTargetBarcode(barcodes, video.videoWidth, video.videoHeight);
+            if (target) {
+              const raw = (target.rawValue || '').trim();
+              if (raw) {
+                // 2-frame agreement check: eliminates 1-frame motion-blur misreads!
+                if (raw === candidateCode) {
+                  candidateFrames++;
                 } else {
-                  onDetected(raw);
+                  candidateCode = raw;
+                  candidateFrames = 1;
+                }
+
+                if (candidateFrames >= 2) {
+                  const now = Date.now();
+                  const sameCodeCooldown = (raw === lastAcceptedCode && (now - lastAcceptedTime) < 1600);
+                  const globalCooldown = (now - lastAnyScanTime) < 550;
+
+                  if (!sameCodeCooldown && !globalCooldown) {
+                    lastAcceptedCode = raw;
+                    lastAcceptedTime = now;
+                    lastAnyScanTime = now;
+                    candidateFrames = 0;
+                    const shouldStop = await processScannedCode(raw);
+                    if (shouldStop) {
+                      busyDetect = false;
+                      return;
+                    }
+                  }
                 }
               }
+            } else {
+              candidateCode = '';
+              candidateFrames = 0;
             }
-          }
-        } catch (_) {}
+          } catch (_) {}
+          busyDetect = false;
+        }
         if (!stopped) {
           rafId = requestAnimationFrame(scanLoop);
         }
@@ -3925,6 +4323,7 @@ img {
     { route: 'quick-scan', icon: '📷', title: 'ស្កេនលក់' },
     { route: 'purchases', icon: '🚚', title: 'ទិញចូល' },
     { route: 'debts', icon: '💳', title: 'បំណុល', badgeKey: 'unpaidDebts' },
+    { route: 'reports', icon: '📊', title: 'របាយការណ៍' },
     { route: 'settings', icon: '⚙️', title: 'ការកំណត់ & ឯកសារ' }
   ];
 
@@ -4012,18 +4411,9 @@ img {
       btn.addEventListener('click', () => {
         const route = btn.getAttribute('data-route');
         if (route === 'quick-scan') {
-          if (window.VeggieApp.Barcode) {
-            window.VeggieApp.Barcode.openCameraScannerModal({
-              continuous: false,
-              onDetected: code => {
-                window.VeggieApp.navigate('pos');
-                if (window.VeggieApp.Modules.pos && window.VeggieApp.Modules.pos.handleBarcodeScan) {
-                  window.VeggieApp.Modules.pos.handleBarcodeScan(code);
-                }
-              }
-            });
-          } else {
-            window.VeggieApp.navigate('pos');
+          window.VeggieApp.navigate('pos');
+          if (window.VeggieApp.Modules.pos && window.VeggieApp.Modules.pos.openPosCameraScanner) {
+            window.VeggieApp.Modules.pos.openPosCameraScanner();
           }
           return;
         }
@@ -4532,6 +4922,7 @@ img {
       <div class="module-header">
         <h2 class="module-title">📦 ស្តុកបន្លែ</h2>
         <div style="display:flex; gap:7px; flex-wrap:wrap;">
+          <button id="inv-print-alert-btn" type="button" class="btn btn-sm btn-soft-danger">🖨️ Print អស់/ជិតអស់</button>
           <button id="inv-bc-menu-btn" type="button" class="btn btn-sm btn-soft-blue">🏷️ Menu Barcode</button>
           <button id="inv-spoil-hist-btn" type="button" class="btn btn-sm btn-soft-amber">📉 ខូច/ស្រក (${state.spoilage.length})</button>
           <button id="inv-add-btn" type="button" class="btn btn-sm btn-primary">➕ បន្ថែមបន្លែ</button>
@@ -4557,6 +4948,14 @@ img {
     `;
 
     container.querySelector('#inv-add-btn').addEventListener('click', () => openVegetableModal(null));
+    container.querySelector('#inv-print-alert-btn').addEventListener('click', () => {
+      if (window.VeggieApp.Modules.reports && window.VeggieApp.Modules.reports.printStockAlertReport) {
+        const pr = (state.settings && state.settings.printer) || {};
+        const mode = pr.paperSize === 'a4' ? 'a4' : '80mm';
+        const fMode = currentFilter === 'out' ? 'out' : (currentFilter === 'low' ? 'low' : 'both');
+        window.VeggieApp.Modules.reports.printStockAlertReport(mode, fMode);
+      }
+    });
     container.querySelector('#inv-bc-menu-btn').addEventListener('click', () => {
       if (window.VeggieApp.Barcode) window.VeggieApp.Barcode.openBarcodeMenuModal(null);
     });
@@ -5314,11 +5713,102 @@ img {
   const U = window.VeggieApp.Utils;
   const S = window.VeggieApp.Storage;
 
+  const PLATFORMS = [
+    'Facebook / Messenger',
+    'Telegram',
+    'ទូរស័ព្ទ / ផ្ទាល់',
+    'TikTok',
+    'ផ្សេងៗ'
+  ];
+
+  let activeSection = 'customers'; // 'customers' | 'groups'
   let searchQuery = '';
+  let filterGroupId = 'all';       // 'all' | 'none' | groupId
+  let filterPlatform = 'all';      // 'all' | platform
+  let groupSearchQuery = '';
+
+  function openGroupModal(existingGroup) {
+    const isEdit = !!existingGroup;
+    const g = existingGroup || { name: '', priceType: 'wholesale', note: '' };
+
+    U.openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">${isEdit ? '✏️ កែសម្រួលក្រុមអតិថិជន' : '➕ បង្កើតក្រុមអតិថិជនថ្មី'}</h3>
+        <button type="button" class="modal-close" data-close-modal>✕</button>
+      </div>
+      <form id="cg-form" class="form-grid" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="cg-name">ឈ្មោះក្រុមអតិថិជន *</label>
+          <input id="cg-name" class="input" type="text" required value="${U.escapeHtml(g.name)}" placeholder="ឧ. ភោជនីយដ្ឋាន, ម៉ូយ VIP, អាជីវករផ្សារ...">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cg-price-type">ប្រភេទតម្លៃលំនាំដើម</label>
+          <select id="cg-price-type" class="select">
+            <option value="wholesale" ${g.priceType === 'wholesale' ? 'selected' : ''}>📦 តម្លៃបោះដុំ (Wholesale)</option>
+            <option value="retail" ${g.priceType === 'retail' ? 'selected' : ''}>🛒 តម្លៃលក់រាយ (Retail)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cg-note">កំណត់ចំណាំ</label>
+          <input id="cg-note" class="input" type="text" value="${U.escapeHtml(g.note || '')}" placeholder="ឧ. ដឹកជញ្ជូនរៀងរាល់ព្រឹក...">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>បោះបង់</button>
+          <button type="submit" class="btn btn-primary">💾 រក្សាទុក</button>
+        </div>
+      </form>
+    `, box => {
+      box.querySelector('#cg-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const name = box.querySelector('#cg-name').value.trim();
+        if (!name) {
+          U.showToast('សូមបញ្ចូលឈ្មោះក្រុមអតិថិជន!', 'error');
+          box.querySelector('#cg-name').focus();
+          return;
+        }
+        const state = S.getState();
+        state.customerGroups = state.customerGroups || [];
+
+        const payload = {
+          id: isEdit ? g.id : U.uid('cg'),
+          name,
+          priceType: box.querySelector('#cg-price-type').value,
+          note: box.querySelector('#cg-note').value.trim()
+        };
+
+        if (isEdit) {
+          const idx = state.customerGroups.findIndex(x => x.id === g.id);
+          if (idx >= 0) state.customerGroups[idx] = payload;
+        } else {
+          state.customerGroups.unshift(payload);
+        }
+
+        await S.saveState();
+        U.closeModal();
+        U.showToast(isEdit ? 'បានកែប្រែក្រុមអតិថិជនរួចរាល់!' : 'បានបង្កើតក្រុមអតិថិជនថ្មីរួចរាល់!', 'success');
+        window.VeggieApp.refreshCurrentView();
+      });
+    });
+  }
 
   function openCustomerModal(existing) {
     const isEdit = !!existing;
-    const cus = existing || { name: '', contact: '', location: '' };
+    const state = S.getState();
+    const groups = state.customerGroups || [];
+    const cus = existing || {
+      name: '',
+      contact: '',
+      location: '',
+      groupId: '',
+      platform: 'Facebook / Messenger'
+    };
+
+    const groupOpts = `<option value="">-- មិនទាន់ជ្រើសរើសក្រុម --</option>`
+      + groups.map(g => `<option value="${g.id}" ${cus.groupId === g.id ? 'selected' : ''}>${U.escapeHtml(g.name)}</option>`).join('');
+
+    const platformOpts = PLATFORMS.map(p =>
+      `<option value="${U.escapeHtml(p)}" ${(cus.platform || 'ទូរស័ព្ទ / ផ្ទាល់') === p ? 'selected' : ''}>${U.escapeHtml(p)}</option>`
+    ).join('');
 
     U.openModal(`
       <div class="modal-header">
@@ -5333,6 +5823,16 @@ img {
         <div class="form-group">
           <label class="form-label" for="cf-contact">លេខទូរស័ព្ទ / អ៊ីមែល / ទំនាក់ទំនង</label>
           <input id="cf-contact" class="input" type="text" value="${U.escapeHtml(cus.contact)}" placeholder="ឧ. 012 889 112 ឬ Messenger">
+        </div>
+        <div class="form-grid form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="cf-group">🏷️ ក្រុមអតិថិជន (Customer Group)</label>
+            <select id="cf-group" class="select">${groupOpts}</select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cf-platform">📱 វេទិកាទំនាក់ទំនង (Platform)</label>
+            <select id="cf-platform" class="select">${platformOpts}</select>
+          </div>
         </div>
         <div class="form-group">
           <label class="form-label" for="cf-location">ទីតាំង / អាសយដ្ឋាន</label>
@@ -5356,10 +5856,11 @@ img {
           id: isEdit ? cus.id : U.uid('cus'),
           name,
           contact: box.querySelector('#cf-contact').value.trim(),
-          location: box.querySelector('#cf-location').value.trim()
+          location: box.querySelector('#cf-location').value.trim(),
+          groupId: box.querySelector('#cf-group').value,
+          platform: box.querySelector('#cf-platform').value
         };
 
-        const state = S.getState();
         if (isEdit) {
           const idx = state.customers.findIndex(x => x.id === cus.id);
           if (idx >= 0) state.customers[idx] = payload;
@@ -5374,31 +5875,178 @@ img {
     });
   }
 
-  function render(container) {
-    const state = S.getState();
-    const q = searchQuery.trim().toLowerCase();
+  function renderGroupsSection(container, state) {
+    const groups = state.customerGroups || [];
+    const q = groupSearchQuery.trim().toLowerCase();
 
-    const filtered = state.customers.filter(c => {
+    const filtered = groups.filter(g => {
       if (!q) return true;
-      return (c.name || '').toLowerCase().includes(q)
-        || (c.contact || '').toLowerCase().includes(q)
-        || (c.location || '').toLowerCase().includes(q);
+      return (g.name || '').toLowerCase().includes(q) || (g.note || '').toLowerCase().includes(q);
     });
 
     const listHtml = filtered.length === 0
-      ? `<div class="empty-state"><div class="empty-state-icon">👥</div>មិនទាន់មានបញ្ជីអតិថិជនទេ</div>`
+      ? `<div class="empty-state"><div class="empty-state-icon">🏷️</div>រកមិនឃើញក្រុមអតិថិជនទេ</div>`
+      : filtered.map(g => {
+        const memberCount = state.customers.filter(c => c.groupId === g.id).length;
+        return `
+          <div class="item-row-card">
+            <div class="item-row-header">
+              <div>
+                <div class="item-row-title">🏷️ ${U.escapeHtml(g.name)}</div>
+                <div class="item-row-sub">
+                  តម្លៃលំនាំដើម: <strong>${g.priceType === 'retail' ? 'លក់រាយ' : 'បោះដុំ'}</strong>
+                  ${g.note ? ` • ${U.escapeHtml(g.note)}` : ''}
+                </div>
+              </div>
+              <span class="badge badge-blue">👥 ${memberCount} នាក់</span>
+            </div>
+            <div class="item-row-actions">
+              <button type="button" class="btn btn-xs btn-soft-green" data-view-group-members="${g.id}">👁️ មើលអតិថិជនក្នុងក្រុម</button>
+              <button type="button" class="btn btn-xs btn-outline" data-edit-group="${g.id}">✏️ កែសម្រួល</button>
+              <button type="button" class="btn btn-xs btn-soft-danger" data-del-group="${g.id}">🗑️ លុប</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+    container.innerHTML = `
+      <div class="module-header">
+        <h2 class="module-title">🏷️ ក្រុមអតិថិជន (${groups.length})</h2>
+        <button id="cg-add-btn" type="button" class="btn btn-sm btn-primary">➕ បង្កើតក្រុមថ្មី</button>
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin-bottom:12px;">
+        <button type="button" class="btn btn-sm btn-outline" data-cus-sec="customers">👥 អតិថិជន (${state.customers.length})</button>
+        <button type="button" class="btn btn-sm btn-primary" data-cus-sec="groups">🏷️ ក្រុមអតិថិជន (${groups.length})</button>
+      </div>
+
+      <div class="search-box">
+        <input id="cg-search" type="search" class="input" value="${U.escapeHtml(groupSearchQuery)}" placeholder="🔍 ស្វែងរកឈ្មោះក្រុមអតិថិជន...">
+      </div>
+
+      <div>${listHtml}</div>
+    `;
+
+    container.querySelectorAll('[data-cus-sec]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeSection = btn.getAttribute('data-cus-sec');
+        render(container);
+      });
+    });
+
+    container.querySelector('#cg-add-btn').addEventListener('click', () => openGroupModal(null));
+
+    const searchInp = container.querySelector('#cg-search');
+    searchInp.addEventListener('input', () => {
+      groupSearchQuery = searchInp.value;
+      const pos = searchInp.selectionStart;
+      render(container);
+      const next = container.querySelector('#cg-search');
+      if (next) {
+        next.focus();
+        try { next.setSelectionRange(pos, pos); } catch (_) {}
+      }
+    });
+
+    container.querySelectorAll('[data-view-group-members]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        filterGroupId = btn.getAttribute('data-view-group-members');
+        activeSection = 'customers';
+        render(container);
+      });
+    });
+
+    container.querySelectorAll('[data-edit-group]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const g = groups.find(x => x.id === btn.getAttribute('data-edit-group'));
+        if (g) openGroupModal(g);
+      });
+    });
+
+    container.querySelectorAll('[data-del-group]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const g = groups.find(x => x.id === btn.getAttribute('data-del-group'));
+        if (!g) return;
+        const ok = await U.confirmModal({
+          title: '🗑️ លុបក្រុមអតិថិជន',
+          message: `តើអ្នកចង់លុបក្រុម "${g.name}" មែនទេ? (អតិថិជនក្នុងក្រុមនេះនឹងមិនត្រូវបានលុបទេ)`,
+          confirmText: 'លុបក្រុម',
+          danger: true
+        });
+        if (!ok) return;
+        state.customerGroups = state.customerGroups.filter(x => x.id !== g.id);
+        state.customers.forEach(c => { if (c.groupId === g.id) c.groupId = ''; });
+        if (filterGroupId === g.id) filterGroupId = 'all';
+        await S.saveState();
+        U.showToast('បានលុបក្រុមអតិថិជនរួចរាល់', 'success');
+        render(container);
+      });
+    });
+  }
+
+  function render(container) {
+    const state = S.getState();
+    const groups = state.customerGroups || [];
+
+    if (activeSection === 'groups') {
+      renderGroupsSection(container, state);
+      return;
+    }
+
+    const groupMap = {};
+    groups.forEach(g => { groupMap[g.id] = g; });
+
+    const q = searchQuery.trim().toLowerCase();
+
+    const filtered = state.customers.filter(c => {
+      // Search by name or phone/contact
+      if (q) {
+        const matchName = (c.name || '').toLowerCase().includes(q);
+        const matchPhone = (c.contact || '').toLowerCase().includes(q);
+        const matchLoc = (c.location || '').toLowerCase().includes(q);
+        if (!matchName && !matchPhone && !matchLoc) return false;
+      }
+      // Filter by group
+      if (filterGroupId === 'none') {
+        if (c.groupId && groupMap[c.groupId]) return false;
+      } else if (filterGroupId !== 'all') {
+        if (c.groupId !== filterGroupId) return false;
+      }
+      // Filter by platform
+      if (filterPlatform !== 'all') {
+        const p = c.platform || 'ទូរស័ព្ទ / ផ្ទាល់';
+        if (p !== filterPlatform) return false;
+      }
+      return true;
+    });
+
+    const groupFilterOpts = `<option value="all" ${filterGroupId === 'all' ? 'selected' : ''}>🏷️ ក្រុមទាំងអស់</option>`
+      + groups.map(g => `<option value="${g.id}" ${filterGroupId === g.id ? 'selected' : ''}>${U.escapeHtml(g.name)}</option>`).join('')
+      + `<option value="none" ${filterGroupId === 'none' ? 'selected' : ''}>មិនទាន់មានក្រុម</option>`;
+
+    const platformFilterOpts = `<option value="all" ${filterPlatform === 'all' ? 'selected' : ''}>📱 វេទិកាទាំងអស់</option>`
+      + PLATFORMS.map(p => `<option value="${U.escapeHtml(p)}" ${filterPlatform === p ? 'selected' : ''}>${U.escapeHtml(p)}</option>`).join('');
+
+    const listHtml = filtered.length === 0
+      ? `<div class="empty-state"><div class="empty-state-icon">👥</div>រកមិនឃើញអតិថិជនដែលត្រូវគ្នាទេ</div>`
       : filtered.map(cus => {
         const sales = state.sales.filter(
           s => (s.customerName || '').trim().toLowerCase() === cus.name.trim().toLowerCase()
         );
         const unpaid = sales.reduce((sum, s) => sum + Math.max(0, U.parsePrice(s.total) - U.parsePrice(s.paid)), 0);
         const totalBought = sales.reduce((sum, s) => sum + U.parsePrice(s.total), 0);
+        const grp = cus.groupId ? groupMap[cus.groupId] : null;
+        const plat = cus.platform || 'ទូរស័ព្ទ / ផ្ទាល់';
 
         return `
           <div class="item-row-card">
             <div class="item-row-header">
               <div>
                 <div class="item-row-title">👤 ${U.escapeHtml(cus.name)}</div>
+                <div style="display:flex; flex-wrap:wrap; gap:5px; margin:4px 0;">
+                  ${grp ? `<span class="badge badge-amber">🏷️ ${U.escapeHtml(grp.name)}</span>` : ''}
+                  <span class="badge badge-gray">📱 ${U.escapeHtml(plat)}</span>
+                </div>
                 <div class="item-row-sub">
                   ${cus.contact ? `📞 ${U.escapeHtml(cus.contact)}` : '📞 មិនមានទំនាក់ទំនង'}
                   ${cus.location ? `<br>📍 ${U.escapeHtml(cus.location)}` : ''}
@@ -5422,20 +6070,36 @@ img {
 
     container.innerHTML = `
       <div class="module-header">
-        <h2 class="module-title">👥 អតិថិជន (${state.customers.length})</h2>
+        <h2 class="module-title">👥 អតិថិជន (${filtered.length}/${state.customers.length})</h2>
         <button id="cus-add-btn" type="button" class="btn btn-sm btn-primary">➕ បន្ថែមអតិថិជន</button>
       </div>
 
-      <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px;">
-        💡 អតិថិជនថ្មីដែលទិញនៅក្នុង «លក់ &amp; វិក្កយបត្រ» នឹងត្រូវរក្សាទុកដោយស្វ័យប្រវត្តិនៅទីនេះ
+      <!-- Switch between Customers & Customer Groups -->
+      <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin-bottom:12px;">
+        <button type="button" class="btn btn-sm btn-primary" data-cus-sec="customers">👥 អតិថិជន (${state.customers.length})</button>
+        <button type="button" class="btn btn-sm btn-outline" data-cus-sec="groups">🏷️ ក្រុមអតិថិជន (${groups.length})</button>
       </div>
 
-      <div class="search-box">
-        <input id="cus-search" type="search" class="input" value="${U.escapeHtml(searchQuery)}" placeholder="🔍 ស្វែងរកឈ្មោះ ទំនាក់ទំនង ឬ ទីតាំង...">
+      <!-- Search by Name/Phone + Filter by Group & Platform -->
+      <div class="card" style="padding:11px 12px;">
+        <div class="search-box" style="margin-bottom:8px;">
+          <input id="cus-search" type="search" class="input" value="${U.escapeHtml(searchQuery)}" placeholder="🔍 ស្វែងរកតាមឈ្មោះ ឬ លេខទូរស័ព្ទ...">
+        </div>
+        <div class="form-grid form-grid-2" style="gap:8px;">
+          <select id="cus-filter-group" class="select" style="min-height:40px; font-size:13.5px;">${groupFilterOpts}</select>
+          <select id="cus-filter-platform" class="select" style="min-height:40px; font-size:13.5px;">${platformFilterOpts}</select>
+        </div>
       </div>
 
       <div>${listHtml}</div>
     `;
+
+    container.querySelectorAll('[data-cus-sec]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeSection = btn.getAttribute('data-cus-sec');
+        render(container);
+      });
+    });
 
     container.querySelector('#cus-add-btn').addEventListener('click', () => openCustomerModal(null));
 
@@ -5451,6 +6115,16 @@ img {
       }
     });
 
+    container.querySelector('#cus-filter-group').addEventListener('change', e => {
+      filterGroupId = e.target.value;
+      render(container);
+    });
+
+    container.querySelector('#cus-filter-platform').addEventListener('change', e => {
+      filterPlatform = e.target.value;
+      render(container);
+    });
+
     container.querySelectorAll('[data-edit]').forEach(btn => {
       btn.addEventListener('click', () => {
         const cus = state.customers.find(x => x.id === btn.getAttribute('data-edit'));
@@ -5462,7 +6136,13 @@ img {
       btn.addEventListener('click', async () => {
         const cus = state.customers.find(x => x.id === btn.getAttribute('data-del'));
         if (!cus) return;
-        if (!confirm(`តើអ្នកចង់លុបអតិថិជន "${cus.name}" មែនទេ?`)) return;
+        const ok = await U.confirmModal({
+          title: '🗑️ លុបអតិថិជន',
+          message: `តើអ្នកចង់លុបអតិថិជន "${cus.name}" មែនទេ?`,
+          confirmText: 'លុបចេញ',
+          danger: true
+        });
+        if (!ok) return;
         state.customers = state.customers.filter(x => x.id !== cus.id);
         await S.saveState();
         U.showToast('បានលុបអតិថិជនរួចរាល់', 'success');
@@ -5472,7 +6152,7 @@ img {
   }
 
   window.VeggieApp.Modules = window.VeggieApp.Modules || {};
-  window.VeggieApp.Modules.customers = { render };
+  window.VeggieApp.Modules.customers = { render, PLATFORMS };
 })();
 
 
@@ -5922,7 +6602,7 @@ img {
     });
   }
 
-  function addToCart(vegId, silentRefresh) {
+  function addToCart(vegId, silentRefresh, qtyToAdd) {
     const state = S.getState();
     const veg = state.vegetables.find(v => v.id === vegId);
     if (!veg) return false;
@@ -5932,9 +6612,10 @@ img {
       return false;
     }
 
+    const addAmt = (qtyToAdd != null && U.parseQty(qtyToAdd) > 0) ? U.parseQty(qtyToAdd) : 1;
     const existing = cart.find(c => c.vegId === vegId);
     if (existing) {
-      const nextQty = U.roundQty(existing.qty + 1);
+      const nextQty = U.roundQty(existing.qty + addAmt);
       if (nextQty > avail) {
         if (existing.qty < avail) {
           existing.qty = avail;
@@ -5947,7 +6628,7 @@ img {
         existing.qty = nextQty;
       }
     } else {
-      const initialQty = avail >= 1 ? 1 : avail;
+      const initialQty = Math.min(avail, addAmt);
       cart.push({
         vegId: veg.id,
         qty: initialQty,
@@ -5957,6 +6638,123 @@ img {
     }
     if (!silentRefresh) window.VeggieApp.refreshCurrentView();
     return true;
+  }
+
+  function lookupBarcodeItem(rawCode) {
+    const code = String(rawCode || '').trim();
+    if (!code) return { found: false };
+    const state = S.getState();
+    const veg = state.vegetables.find(v => String(v.barcode || '').trim().toLowerCase() === code.toLowerCase());
+    if (!veg) return { found: false };
+    const avail = U.roundQty(veg.stock);
+    const existing = cart.find(c => c.vegId === veg.id);
+    const inCartQty = existing ? U.roundQty(existing.qty) : 0;
+    const remainingCanAdd = Math.max(0, U.roundQty(avail - inCartQty));
+    return {
+      found: true,
+      veg,
+      avail,
+      inCartQty,
+      remainingCanAdd,
+      unitPrice: getMasterPrice(veg)
+    };
+  }
+
+  function promptQuantityForBarcode(rawCode) {
+    const info = lookupBarcodeItem(rawCode);
+    if (!info.found) {
+      U.showToast(`រកមិនឃើញទំនិញមាន Barcode "${rawCode}" ទេ!`, 'error');
+      return;
+    }
+    if (info.remainingCanAdd <= 0) {
+      U.showToast(`"${info.veg.name}" អស់ស្តុក ឬ ដល់កម្រិតស្តុកអតិបរមាហើយ!`, 'warn');
+      return;
+    }
+
+    const veg = info.veg;
+    const maxQ = info.remainingCanAdd;
+    const defaultQ = maxQ >= 1 ? 1 : maxQ;
+    const thumbHtml = veg.photo
+      ? `<img src="${veg.photo}" alt="${U.escapeHtml(veg.name)}">`
+      : U.escapeHtml(veg.emoji || '🥬');
+
+    const presets = [0.5, 1, 2, 5, 10];
+    const chipsHtml = presets.map(v =>
+      `<button type="button" class="btn btn-xs btn-outline" data-pq-val="${v}" ${v > maxQ ? 'disabled' : ''}>${v} ${U.escapeHtml(veg.unit)}</button>`
+    ).join('') + `<button type="button" class="btn btn-xs btn-soft-amber" data-pq-val="${maxQ}">ទាំងអស់ (${U.formatQty(maxQ)})</button>`;
+
+    U.openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">⚖️ តើអ្នកកំណត់ចំនួនទំនិញប៉ុន្មាន?</h3>
+        <button type="button" class="modal-close" data-close-modal>✕</button>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+        <div class="veg-thumb" style="width:54px; height:54px; font-size:28px;">${thumbHtml}</div>
+        <div>
+          <div style="font-weight:800; font-size:16px;">${U.escapeHtml(veg.name)}</div>
+          <div style="font-size:13px; color:var(--text-muted);">
+            តម្លៃ: <strong style="color:var(--primary);">${U.formatRiel(info.unitPrice)} / ${U.escapeHtml(veg.unit)}</strong> • អាចបន្ថែមបាន: <strong>${U.formatQty(maxQ)} ${U.escapeHtml(veg.unit)}</strong>
+          </div>
+        </div>
+      </div>
+      <form id="pq-form" novalidate>
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+          <button id="pq-dec" type="button" class="btn btn-outline" style="width:48px; font-size:20px; padding:0;">−</button>
+          <input id="pq-input" type="number" inputmode="decimal" step="any" min="0" max="${maxQ}" class="input" style="flex:1; text-align:center; font-size:22px; font-weight:800;" value="${defaultQ}" required>
+          <button id="pq-inc" type="button" class="btn btn-outline" style="width:48px; font-size:20px; padding:0;">+</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">${chipsHtml}</div>
+        <div id="pq-preview" style="font-weight:700; color:var(--blue); font-size:14px; margin-bottom:12px;"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>បោះបង់</button>
+          <button type="submit" class="btn btn-primary">✅ បញ្ចូលកន្ត្រក</button>
+        </div>
+      </form>
+    `, box => {
+      const inp = box.querySelector('#pq-input');
+      const prev = box.querySelector('#pq-preview');
+      const syncPrev = () => {
+        const q = U.parseQty(inp.value);
+        prev.textContent = `សរុប: ${U.formatQty(q)} ${veg.unit} × ${U.formatRiel(info.unitPrice)} = ${U.formatRiel(Math.round(q * info.unitPrice))}`;
+      };
+      syncPrev();
+      inp.focus();
+      inp.select();
+
+      inp.addEventListener('input', () => {
+        const q = U.parseQty(inp.value);
+        if (q > maxQ) {
+          inp.value = maxQ;
+          U.showToast(`ស្តុកអាចបន្ថែមបានត្រឹមតែ ${U.formatQty(maxQ)} ${veg.unit} ប៉ុណ្ណោះ!`, 'warn');
+        }
+        syncPrev();
+      });
+      box.querySelector('#pq-dec').addEventListener('click', () => {
+        inp.value = Math.min(maxQ, Math.max(0.5, U.roundQty(U.parseQty(inp.value) - 1)));
+        syncPrev();
+      });
+      box.querySelector('#pq-inc').addEventListener('click', () => {
+        inp.value = Math.min(maxQ, U.roundQty(U.parseQty(inp.value) + 1));
+        syncPrev();
+      });
+      box.querySelectorAll('[data-pq-val]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          inp.value = btn.getAttribute('data-pq-val');
+          syncPrev();
+        });
+      });
+
+      box.querySelector('#pq-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const q = U.parseQty(inp.value);
+        if (q <= 0 || q > maxQ) {
+          U.showToast(`សូមបញ្ចូលចំនួនចន្លោះ 0.1 ដល់ ${U.formatQty(maxQ)} ${veg.unit}!`, 'error');
+          return;
+        }
+        U.closeModal();
+        await handleBarcodeScan(rawCode, { qty: q });
+      });
+    });
   }
 
   async function commitCurrentCartSale(opts) {
@@ -6034,26 +6832,65 @@ img {
     return newSale;
   }
 
-  async function handleBarcodeScan(rawCode) {
+  function getCartSummary() {
+    const count = cart.length;
+    const total = cart.reduce((sum, c) => sum + Math.round(c.qty * c.unitPrice), 0);
+    return { count, total };
+  }
+
+  async function handleBarcodeScan(rawCode, scanOpts) {
+    const sOpts = scanOpts || {};
     const code = String(rawCode || '').trim();
-    if (!code) return;
+    if (!code) return { ok: false, message: 'កូដ Barcode ទទេ' };
     const state = S.getState();
     const veg = state.vegetables.find(v => String(v.barcode || '').trim().toLowerCase() === code.toLowerCase());
     if (!veg) {
       U.showToast(`រកមិនឃើញទំនិញមាន Barcode "${code}" ទេ!`, 'error');
-      return;
+      return { ok: false, message: `❌ រកមិនឃើញទំនិញមានកូដ "${code}" ទេ!` };
     }
 
-    const ok = addToCart(veg.id, true);
-    if (!ok) return;
+    const ok = addToCart(veg.id, true, sOpts.qty);
+    if (!ok) {
+      return { ok: false, message: `⚠️ "${veg.name}" អស់ស្តុក ឬ ដល់កម្រិតស្តុកអតិបរមាហើយ!` };
+    }
+
+    const cartEntry = cart.find(c => c.vegId === veg.id);
+    const qtyInCart = cartEntry ? cartEntry.qty : 1;
 
     const autoPrintSetting = !!(state.settings && state.settings.printer && state.settings.printer.autoPrintOnScan);
     if (expressScanMode || autoPrintSetting) {
       await commitCurrentCartSale({ autoPrint: true });
-    } else {
-      U.showToast(`✅ ស្កេនបន្ថែម: ${veg.name} (${code})`, 'success');
-      window.VeggieApp.refreshCurrentView();
+      return { ok: true, name: veg.name, unit: veg.unit, qtyInCart, closedScanner: true };
     }
+
+    U.showToast(`✅ បន្ថែម: ${veg.name} (សរុបក្នុងកន្ត្រក ${U.formatQty(qtyInCart)} ${veg.unit})`, 'success');
+    window.VeggieApp.refreshCurrentView();
+    return { ok: true, name: veg.name, unit: veg.unit, qtyInCart, closedScanner: false };
+  }
+
+  function openPosCameraScanner() {
+    if (!window.VeggieApp.Barcode) return;
+    window.VeggieApp.Barcode.openCameraScannerModal({
+      continuous: true,
+      lookupItem: lookupBarcodeItem,
+      getCartSummary,
+      onDetected: (code, opts) => {
+        if (opts && opts.fromMenu) {
+          promptQuantityForBarcode(code);
+          return { ok: true };
+        }
+        return handleBarcodeScan(code, opts);
+      },
+      onFinish: () => window.VeggieApp.refreshCurrentView(),
+      onCheckoutNow: async () => {
+        if (cart.length === 0) {
+          U.showToast('កន្ត្រកទំនិញនៅទទេ!', 'warn');
+          window.VeggieApp.refreshCurrentView();
+          return;
+        }
+        await commitCurrentCartSale({ autoPrint: false });
+      }
+    });
   }
 
   function renderCartSection(container) {
@@ -6409,12 +7246,18 @@ img {
         return;
       }
 
-      suggestBox.innerHTML = matches.map(c => `
-        <button type="button" class="autocomplete-item" data-pick-cus="${c.id}">
-          <span><strong>${U.escapeHtml(c.name)}</strong></span>
-          <span style="font-size:12px; color:var(--text-muted);">${U.escapeHtml(c.contact || c.location || '')}</span>
-        </button>
-      `).join('');
+      const grpMap = {};
+      (state.customerGroups || []).forEach(g => { grpMap[g.id] = g; });
+
+      suggestBox.innerHTML = matches.map(c => {
+        const g = c.groupId ? grpMap[c.groupId] : null;
+        return `
+          <button type="button" class="autocomplete-item" data-pick-cus="${c.id}">
+            <span><strong>${U.escapeHtml(c.name)}</strong>${g ? ` <span class="badge badge-amber" style="font-size:10.5px;">${U.escapeHtml(g.name)}</span>` : ''}</span>
+            <span style="font-size:12px; color:var(--text-muted);">${U.escapeHtml(c.contact || c.platform || c.location || '')}</span>
+          </button>
+        `;
+      }).join('');
       suggestBox.classList.remove('hidden');
 
       suggestBox.querySelectorAll('[data-pick-cus]').forEach(btn => {
@@ -6428,6 +7271,17 @@ img {
             cusInput.value = customerName;
             contactInput.value = customerContact;
             locInput.value = customerLocation;
+            const g = picked.groupId ? grpMap[picked.groupId] : null;
+            if (g && (g.priceType === 'wholesale' || g.priceType === 'retail') && g.priceType !== priceType) {
+              priceType = g.priceType;
+              cart.forEach(item => {
+                if (!item.bargained) {
+                  const veg = state.vegetables.find(v => v.id === item.vegId);
+                  if (veg) item.unitPrice = getMasterPrice(veg);
+                }
+              });
+              render(container);
+            }
           }
           suggestBox.classList.add('hidden');
         });
@@ -6472,17 +7326,12 @@ img {
 
     // Barcode Camera Scanner, Barcode Menu, Manual/USB Barcode Input & Express Mode
     container.querySelector('#pos-scan-cam').addEventListener('click', () => {
-      if (window.VeggieApp.Barcode) {
-        window.VeggieApp.Barcode.openCameraScannerModal({
-          continuous: false,
-          onDetected: code => handleBarcodeScan(code)
-        });
-      }
+      openPosCameraScanner();
     });
 
     container.querySelector('#pos-bc-menu').addEventListener('click', () => {
       if (window.VeggieApp.Barcode) {
-        window.VeggieApp.Barcode.openBarcodeMenuModal(code => handleBarcodeScan(code));
+        window.VeggieApp.Barcode.openBarcodeMenuModal(code => promptQuantityForBarcode(code));
       }
     });
 
@@ -6492,8 +7341,8 @@ img {
       const val = inp.value.trim();
       if (!val) return;
       inp.value = '';
-      if (window.VeggieApp.Barcode) window.VeggieApp.Barcode.playScanBeep();
-      handleBarcodeScan(val);
+      if (window.VeggieApp.Barcode) window.VeggieApp.Barcode.playScanBeep(false);
+      promptQuantityForBarcode(val);
     });
 
     container.querySelector('#pos-express-scan').addEventListener('change', e => {
@@ -6566,7 +7415,7 @@ img {
   }
 
   window.VeggieApp.Modules = window.VeggieApp.Modules || {};
-  window.VeggieApp.Modules.pos = { render, openInvoiceModal, handleBarcodeScan };
+  window.VeggieApp.Modules.pos = { render, openInvoiceModal, handleBarcodeScan, openPosCameraScanner };
 })();
 
 
@@ -7073,6 +7922,825 @@ img {
 
   window.VeggieApp.Modules = window.VeggieApp.Modules || {};
   window.VeggieApp.Modules.debts = { render };
+})();
+
+
+/* === js\modules\reports.js === */
+(function () {
+  window.VeggieApp = window.VeggieApp || {};
+  const U = window.VeggieApp.Utils;
+  const S = window.VeggieApp.Storage;
+
+  let activeTab = 'sales'; // 'sales' | 'products' | 'customers' | 'stock-alert'
+  let datePreset = 'all';  // 'today' | '7d' | 'month' | 'all' | 'custom'
+  let customFrom = U.todayISO();
+  let customTo = U.todayISO();
+  let stockFilter = 'both'; // 'both' | 'out' | 'low'
+
+  function toISODate(ts) {
+    const d = ts ? new Date(ts) : new Date();
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function getDateBounds() {
+    const today = new Date();
+    const todayStr = toISODate(today);
+    if (datePreset === 'today') return { from: todayStr, to: todayStr, label: `ថ្ងៃនេះ (${U.formatDate(today)})` };
+    if (datePreset === '7d') {
+      const d7 = new Date(today.getTime() - 6 * 86400000);
+      return { from: toISODate(d7), to: todayStr, label: `7 ថ្ងៃចុងក្រោយ (${U.formatDate(d7)} - ${U.formatDate(today)})` };
+    }
+    if (datePreset === 'month') {
+      const first = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`;
+      return { from: first, to: todayStr, label: `ខែនេះ (${U.formatDate(first)} - ${U.formatDate(today)})` };
+    }
+    if (datePreset === 'custom') {
+      const f = customFrom || todayStr;
+      const t = customTo || todayStr;
+      return { from: f <= t ? f : t, to: f <= t ? t : f, label: `${U.formatDate(f)} - ${U.formatDate(t)}` };
+    }
+    return { from: '', to: '', label: 'ទាំងអស់' };
+  }
+
+  function filterSalesByRange(sales, bounds) {
+    return (sales || []).filter(s => {
+      if (!bounds.from && !bounds.to) return true;
+      const iso = toISODate(s.date);
+      if (bounds.from && iso < bounds.from) return false;
+      if (bounds.to && iso > bounds.to) return false;
+      return true;
+    });
+  }
+
+  function downloadCsv(filename, headers, rows) {
+    const esc = val => '"' + String(val == null ? '' : val).replace(/"/g, '""') + '"';
+    const csv = '\uFEFF' + [headers.map(esc).join(',')]
+      .concat(rows.map(r => r.map(esc).join(',')))
+      .join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    U.showToast('បានទាញយកឯកសារ CSV (Excel) រួចរាល់!', 'success');
+  }
+
+  function printHtmlReport(htmlContent, mode) {
+    const printArea = document.getElementById('print-area');
+    if (!printArea) return;
+    if (mode === '80mm') {
+      printArea.className = 'print-area print-thermal-80';
+    } else {
+      printArea.className = 'print-area print-report-a4';
+    }
+    printArea.innerHTML = htmlContent;
+    setTimeout(() => window.print(), 130);
+  }
+
+  // =========================================================================
+  // Data Aggregators
+  // =========================================================================
+  function computeSalesData(state, bounds) {
+    const sales = filterSalesByRange(state.sales, bounds);
+    const costMap = {};
+    state.vegetables.forEach(v => { costMap[v.id] = U.parsePrice(v.purchaseCost); });
+
+    let totalSales = 0;
+    let totalPaid = 0;
+    let totalCost = 0;
+    const byDay = {};
+
+    sales.forEach(s => {
+      const tot = U.parsePrice(s.total);
+      const pd = Math.min(tot, U.parsePrice(s.paid));
+      totalSales += tot;
+      totalPaid += pd;
+
+      let saleCost = 0;
+      (s.items || []).forEach(it => {
+        const c = costMap[it.vegId] || 0;
+        saleCost += Math.round(U.roundQty(it.qty) * c);
+      });
+      totalCost += saleCost;
+
+      const dk = toISODate(s.date) || 'unknown';
+      if (!byDay[dk]) byDay[dk] = { date: dk, count: 0, total: 0, paid: 0, unpaid: 0 };
+      byDay[dk].count++;
+      byDay[dk].total += tot;
+      byDay[dk].paid += pd;
+      byDay[dk].unpaid += Math.max(0, tot - pd);
+    });
+
+    const dailyList = Object.values(byDay).sort((a, b) => (a.date < b.date ? 1 : -1));
+    return {
+      sales,
+      count: sales.length,
+      totalSales,
+      totalPaid,
+      totalUnpaid: Math.max(0, totalSales - totalPaid),
+      estProfit: totalSales - totalCost,
+      dailyList
+    };
+  }
+
+  function computeProductSalesData(state, bounds) {
+    const sales = filterSalesByRange(state.sales, bounds);
+    const vegMap = {};
+    state.vegetables.forEach(v => { vegMap[v.id] = v; });
+
+    const prodMap = {};
+    sales.forEach(s => {
+      (s.items || []).forEach(it => {
+        const key = it.vegId || it.name;
+        const veg = vegMap[it.vegId];
+        if (!prodMap[key]) {
+          prodMap[key] = {
+            vegId: it.vegId,
+            name: it.name,
+            unit: it.unit || (veg && veg.unit) || '',
+            emoji: (veg && veg.emoji) || '🥬',
+            stock: veg ? U.roundQty(veg.stock) : 0,
+            unitCost: veg ? U.parsePrice(veg.purchaseCost) : 0,
+            qtySold: 0,
+            revenue: 0,
+            cost: 0,
+            orderCount: 0
+          };
+        }
+        const q = U.roundQty(it.qty);
+        const sub = U.parsePrice(it.subtotal);
+        prodMap[key].qtySold = U.roundQty(prodMap[key].qtySold + q);
+        prodMap[key].revenue += sub;
+        prodMap[key].cost += Math.round(q * prodMap[key].unitCost);
+        prodMap[key].orderCount++;
+      });
+    });
+
+    const list = Object.values(prodMap).sort((a, b) => b.revenue - a.revenue);
+    const totalRevenue = list.reduce((s, x) => s + x.revenue, 0);
+    const totalProfit = list.reduce((s, x) => s + (x.revenue - x.cost), 0);
+    return { list, totalRevenue, totalProfit };
+  }
+
+  function computeCustomerBuyData(state, bounds) {
+    const sales = filterSalesByRange(state.sales, bounds);
+    const cusMap = {};
+    sales.forEach(s => {
+      const rawName = (s.customerName || 'អតិថិជនទូទៅ').trim();
+      const key = rawName.toLowerCase();
+      if (!cusMap[key]) {
+        cusMap[key] = {
+          name: rawName,
+          contact: s.customerContact || '',
+          location: s.customerLocation || '',
+          invoices: 0,
+          itemLines: 0,
+          totalBought: 0,
+          totalPaid: 0,
+          unpaid: 0,
+          lastDate: 0,
+          itemsMap: {}
+        };
+      }
+      const c = cusMap[key];
+      if (!c.contact && s.customerContact) c.contact = s.customerContact;
+      if (!c.location && s.customerLocation) c.location = s.customerLocation;
+      const tot = U.parsePrice(s.total);
+      const pd = Math.min(tot, U.parsePrice(s.paid));
+      c.invoices++;
+      c.totalBought += tot;
+      c.totalPaid += pd;
+      c.unpaid += Math.max(0, tot - pd);
+      if ((s.date || 0) > c.lastDate) c.lastDate = s.date || 0;
+      (s.items || []).forEach(it => {
+        c.itemLines++;
+        const ik = `${it.name} (${it.unit || ''})`;
+        c.itemsMap[ik] = U.roundQty((c.itemsMap[ik] || 0) + U.roundQty(it.qty));
+      });
+    });
+
+    const list = Object.values(cusMap).sort((a, b) => b.totalBought - a.totalBought);
+    const grandTotal = list.reduce((s, x) => s + x.totalBought, 0);
+    const grandUnpaid = list.reduce((s, x) => s + x.unpaid, 0);
+    return { list, grandTotal, grandUnpaid };
+  }
+
+  function computeStockAlertData(state, filterMode) {
+    const outItems = [];
+    const lowItems = [];
+    state.vegetables.forEach(v => {
+      const st = S.getStockStatus(v);
+      if (st === 'out') outItems.push(v);
+      else if (st === 'low') lowItems.push(v);
+    });
+    let combined = [];
+    if (filterMode === 'out') combined = outItems;
+    else if (filterMode === 'low') combined = lowItems;
+    else combined = outItems.concat(lowItems);
+    return { outItems, lowItems, combined };
+  }
+
+  // Reusable direct Stock Alert print function (also callable from Inventory!)
+  function printStockAlertReport(mode, filterMode) {
+    const state = S.getState();
+    const cfg = state.settings;
+    const fMode = filterMode || 'both';
+    const data = computeStockAlertData(state, fMode);
+    const titleMap = {
+      both: 'របាយការណ៍បន្លែអស់ស្តុក & ជិតអស់ស្តុក',
+      out: 'របាយការណ៍បន្លែអស់ស្តុក (Stock = 0)',
+      low: 'របាយការណ៍បន្លែជិតអស់ស្តុក'
+    };
+
+    if (mode === '80mm') {
+      const rows = data.combined.map((v, i) => {
+        const isOut = S.getStockStatus(v) === 'out';
+        return `
+          <tr>
+            <td style="text-align:left; padding:3px 0;">${i + 1}. ${U.escapeHtml(v.name)}<br><small>កូដ: ${U.escapeHtml(v.barcode || '-')} | ទិញ: ${U.formatRiel(v.purchaseCost)}</small></td>
+            <td style="text-align:right; vertical-align:top; font-weight:700;">${isOut ? 'អស់ (0)' : `សល់ ${U.formatQty(v.stock)} ${U.escapeHtml(v.unit)}`}</td>
+          </tr>
+        `;
+      }).join('');
+
+      printHtmlReport(`
+        <div class="thermal-receipt">
+          <div class="tr-center tr-shop">${U.escapeHtml(cfg.shopName || 'ហាងបន្លែស្រស់')}</div>
+          <div class="tr-center" style="font-weight:800; font-size:13px; margin:3px 0;">⚠️ ${titleMap[fMode]}</div>
+          <div class="tr-center tr-sub">ថ្ងៃទី: ${U.formatDateTime(new Date())}</div>
+          <div class="tr-hr"></div>
+          <div class="tr-row"><span>🔴 អស់ស្តុក:</span><strong>${data.outItems.length} មុខ</strong></div>
+          <div class="tr-row"><span>🟠 ជិតអស់ស្តុក:</span><strong>${data.lowItems.length} មុខ</strong></div>
+          <div class="tr-hr"></div>
+          ${data.combined.length === 0 ? '<div class="tr-center">✅ ស្តុកគ្រប់គ្រាន់ទាំងអស់!</div>' : `
+            <table class="tr-table">
+              <thead><tr><th style="text-align:left;">ឈ្មោះបន្លែ</th><th style="text-align:right;">ស្តុក</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          `}
+          <div class="tr-hr"></div>
+          <div class="tr-center tr-foot">បញ្ជីត្រៀមទិញបន្ថែម</div>
+        </div>
+      `, '80mm');
+      return;
+    }
+
+    const tableRows = data.combined.map((v, i) => {
+      const isOut = S.getStockStatus(v) === 'out';
+      return `
+        <tr>
+          <td>${i + 1}</td>
+          <td><strong>${U.escapeHtml(v.name)}</strong></td>
+          <td>${U.escapeHtml(v.barcode || '-')}</td>
+          <td style="text-align:center; font-weight:700; color:${isOut ? '#b91c1c' : '#b45309'};">${U.formatQty(v.stock)} ${U.escapeHtml(v.unit)}</td>
+          <td style="text-align:center;">≤ ${U.formatQty(v.lowStockThreshold)} ${U.escapeHtml(v.unit)}</td>
+          <td style="text-align:right;">${U.formatRiel(v.purchaseCost)}</td>
+          <td style="text-align:center; font-weight:700;">${isOut ? '🔴 អស់ស្តុក' : '🟠 ជិតអស់ស្តុក'}</td>
+        </tr>
+      `;
+    }).join('');
+
+    printHtmlReport(`
+      <div class="report-print-sheet">
+        <h2>⚠️ ${titleMap[fMode]}</h2>
+        <div class="rp-meta">${U.escapeHtml(cfg.shopName || '')} ${cfg.shopPhone ? '• ' + U.escapeHtml(cfg.shopPhone) : ''} • បោះពុម្ពថ្ងៃទី ${U.formatDateTime(new Date())}</div>
+        <div class="rp-summary">
+          <div>🔴 អស់ស្តុក: <strong>${data.outItems.length} មុខ</strong></div>
+          <div>🟠 ជិតអស់ស្តុក: <strong>${data.lowItems.length} មុខ</strong></div>
+          <div>សរុបត្រូវទិញបន្ថែម: <strong>${data.combined.length} មុខ</strong></div>
+        </div>
+        ${data.combined.length === 0 ? '<p>✅ ស្តុកបន្លែទាំងអស់មានគ្រប់គ្រាន់!</p>' : `
+          <table class="rp-table">
+            <thead>
+              <tr><th>#</th><th>ឈ្មោះបន្លែ</th><th>Barcode</th><th>ស្តុកនៅសល់</th><th>កម្រិតជូនដំណឹង</th><th>ថ្លៃទិញចូល</th><th>ស្ថានភាព</th></tr>
+            </thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        `}
+      </div>
+    `, 'a4');
+  }
+
+  // =========================================================================
+  // Main Render
+  // =========================================================================
+  function render(container) {
+    const state = S.getState();
+    const cfg = state.settings;
+    const bounds = getDateBounds();
+
+    const showDateBar = activeTab !== 'stock-alert';
+
+    let bodyHtml = '';
+    if (activeTab === 'sales') {
+      const d = computeSalesData(state, bounds);
+      const dailyRows = d.dailyList.length === 0
+        ? `<div class="empty-state" style="padding:18px;">មិនមានទិន្នន័យលក់ក្នុងកាលបរិច្ឆេទនេះទេ</div>`
+        : d.dailyList.map(day => `
+          <div class="item-row-card" style="padding:10px 12px;">
+            <div class="item-row-header">
+              <div>
+                <div class="item-row-title" style="font-size:14.5px;">📅 ថ្ងៃទី ${U.formatDate(day.date)}</div>
+                <div class="item-row-sub">វិក្កយបត្រ: <strong>${day.count}</strong> • បានទទួល: <strong style="color:var(--primary);">${U.formatRiel(day.paid)}</strong></div>
+              </div>
+              <div style="text-align:right;">
+                <strong style="font-size:15px; color:var(--primary);">${U.formatRiel(day.total)}</strong>
+                ${day.unpaid > 0 ? `<div style="font-size:12px; color:var(--danger); font-weight:700;">ជំពាក់ ${U.formatRiel(day.unpaid)}</div>` : '<div style="font-size:12px; color:var(--primary);">✅ បង់គ្រប់</div>'}
+              </div>
+            </div>
+          </div>
+        `).join('');
+
+      bodyHtml = `
+        <div class="kpi-grid" style="margin-bottom:12px;">
+          <div class="kpi-card">
+            <div class="kpi-label">🧾 ចំនួនវិក្កយបត្រ</div>
+            <div class="kpi-value">${d.count}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">💰 ចំណូលលក់សរុប</div>
+            <div class="kpi-value text-green">${U.formatRiel(d.totalSales)}</div>
+          </div>
+          <div class="kpi-card kpi-purchases">
+            <div class="kpi-label">💵 បានទទួល / ជំពាក់</div>
+            <div class="kpi-meta">
+              <div class="kpi-row"><span>បានទទួល:</span><strong style="color:var(--primary);">${U.formatRiel(d.totalPaid)}</strong></div>
+              <div class="kpi-row"><span>នៅជំពាក់:</span><strong style="color:var(--danger);">${U.formatRiel(d.totalUnpaid)}</strong></div>
+            </div>
+          </div>
+          <div class="kpi-card kpi-stock">
+            <div class="kpi-label">📈 ចំណេញប៉ាន់ស្មាន</div>
+            <div class="kpi-value ${d.estProfit >= 0 ? 'text-green' : 'text-danger'}">${U.formatRiel(d.estProfit)}</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>📈 របាយការណ៍លក់តាមថ្ងៃ (Sales Report)</span>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:7px; margin-bottom:12px;">
+            <button id="rp-print-a4" type="button" class="btn btn-sm btn-primary">🖨️ Print (A4)</button>
+            <button id="rp-print-80" type="button" class="btn btn-sm btn-blue">🧾 Print 80mm Wi-Fi</button>
+            <button id="rp-copy-txt" type="button" class="btn btn-sm btn-outline">📋 ចម្លងអត្ថបទ</button>
+            <button id="rp-dl-csv" type="button" class="btn btn-sm btn-soft-green">📥 Excel (CSV)</button>
+          </div>
+          <div>${dailyRows}</div>
+        </div>
+      `;
+    } else if (activeTab === 'products') {
+      const d = computeProductSalesData(state, bounds);
+      const maxRev = d.list.length > 0 ? Math.max(1, d.list[0].revenue) : 1;
+
+      const rowsHtml = d.list.length === 0
+        ? `<div class="empty-state" style="padding:18px;">មិនទាន់មានទំនិញលក់ចេញក្នុងកាលបរិច្ឆេទនេះទេ</div>`
+        : d.list.map((p, idx) => {
+          const pct = Math.max(6, Math.round((p.revenue / maxRev) * 100));
+          const profit = p.revenue - p.cost;
+          return `
+            <div class="item-row-card" style="padding:10px 12px;">
+              <div class="item-row-header">
+                <div style="min-width:0; flex:1;">
+                  <div class="item-row-title" style="font-size:14.5px;">#${idx + 1} ${U.escapeHtml(p.emoji)} ${U.escapeHtml(p.name)}</div>
+                  <div class="item-row-sub">
+                    លក់ចេញ: <strong>${U.formatQty(p.qtySold)} ${U.escapeHtml(p.unit)}</strong> (${p.orderCount} ដង) • ស្តុកនៅសល់: <strong>${U.formatQty(p.stock)} ${U.escapeHtml(p.unit)}</strong>
+                  </div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <strong style="font-size:15px; color:var(--primary);">${U.formatRiel(p.revenue)}</strong>
+                  <div style="font-size:12px; color:${profit >= 0 ? 'var(--blue)' : 'var(--danger)'}; font-weight:700;">ចំណេញ ~${U.formatRiel(profit)}</div>
+                </div>
+              </div>
+              <div style="height:6px; background:#e8efe9; border-radius:999px; overflow:hidden; margin-top:4px;">
+                <div style="width:${pct}%; height:100%; background:var(--primary); border-radius:999px;"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+      bodyHtml = `
+        <div class="card">
+          <div class="card-title">
+            <span>🥬 របាយការណ៍លក់តាមទំនិញ (${d.list.length} មុខ)</span>
+            <span class="badge badge-green">សរុប ${U.formatRiel(d.totalRevenue)}</span>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:7px; margin-bottom:12px;">
+            <button id="rp-print-a4" type="button" class="btn btn-sm btn-primary">🖨️ Print (A4)</button>
+            <button id="rp-print-80" type="button" class="btn btn-sm btn-blue">🧾 Print 80mm Wi-Fi</button>
+            <button id="rp-copy-txt" type="button" class="btn btn-sm btn-outline">📋 ចម្លងអត្ថបទ</button>
+            <button id="rp-dl-csv" type="button" class="btn btn-sm btn-soft-green">📥 Excel (CSV)</button>
+          </div>
+          <div>${rowsHtml}</div>
+        </div>
+      `;
+    } else if (activeTab === 'customers') {
+      const d = computeCustomerBuyData(state, bounds);
+
+      const rowsHtml = d.list.length === 0
+        ? `<div class="empty-state" style="padding:18px;">មិនទាន់មានអតិថិជនទិញក្នុងកាលបរិច្ឆេទនេះទេ</div>`
+        : d.list.map((c, idx) => {
+          const topItems = Object.entries(c.itemsMap)
+            .slice(0, 4)
+            .map(([k, q]) => `${k}: ${U.formatQty(q)}`)
+            .join(', ');
+          return `
+            <div class="item-row-card" style="padding:10px 12px;">
+              <div class="item-row-header">
+                <div style="min-width:0; flex:1;">
+                  <div class="item-row-title" style="font-size:14.5px;">#${idx + 1} 👤 ${U.escapeHtml(c.name)}</div>
+                  <div class="item-row-sub">
+                    ${c.contact ? `📞 ${U.escapeHtml(c.contact)} • ` : ''}វិក្កយបត្រ: <strong>${c.invoices}</strong> • ចុងក្រោយ: ${U.formatDate(c.lastDate)}
+                    ${topItems ? `<br>🥬 ${U.escapeHtml(topItems)}` : ''}
+                  </div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <strong style="font-size:15px; color:var(--primary);">${U.formatRiel(c.totalBought)}</strong>
+                  <div style="font-size:12px; color:var(--text-muted);">បានបង់ ${U.formatRiel(c.totalPaid)}</div>
+                  ${c.unpaid > 0 ? `<span class="badge badge-red">ជំពាក់ ${U.formatRiel(c.unpaid)}</span>` : `<span class="badge badge-green">គ្មានបំណុល</span>`}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+      bodyHtml = `
+        <div class="card">
+          <div class="card-title">
+            <span>👥 របាយការណ៍អតិថិជនទិញ (${d.list.length} នាក់)</span>
+            <span class="badge badge-blue">សរុប ${U.formatRiel(d.grandTotal)}</span>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:7px; margin-bottom:12px;">
+            <button id="rp-print-a4" type="button" class="btn btn-sm btn-primary">🖨️ Print (A4)</button>
+            <button id="rp-print-80" type="button" class="btn btn-sm btn-blue">🧾 Print 80mm Wi-Fi</button>
+            <button id="rp-copy-txt" type="button" class="btn btn-sm btn-outline">📋 ចម្លងអត្ថបទ</button>
+            <button id="rp-dl-csv" type="button" class="btn btn-sm btn-soft-green">📥 Excel (CSV)</button>
+          </div>
+          <div>${rowsHtml}</div>
+        </div>
+      `;
+    } else {
+      // Stock Alert Report (Out of Stock & Low Stock)
+      const d = computeStockAlertData(state, stockFilter);
+
+      const rowsHtml = d.combined.length === 0
+        ? `<div class="empty-state" style="padding:20px;"><div class="empty-state-icon">✅</div>ស្តុកបន្លែទាំងអស់មានគ្រប់គ្រាន់ មិនមានបន្លែអស់ ឬ ជិតអស់ទេ!</div>`
+        : d.combined.map((v, idx) => {
+          const isOut = S.getStockStatus(v) === 'out';
+          return `
+            <div class="item-row-card" style="border-left:4px solid ${isOut ? 'var(--danger)' : '#d97706'}; padding:10px 12px;">
+              <div class="item-row-header">
+                <div>
+                  <div class="item-row-title" style="font-size:14.5px;">${idx + 1}. ${U.escapeHtml(v.emoji || '🥬')} ${U.escapeHtml(v.name)}</div>
+                  <div class="item-row-sub">
+                    🏷️ ${U.escapeHtml(v.barcode || '-')} • ថ្លៃទិញចូល: <strong>${U.formatRiel(v.purchaseCost)} / ${U.escapeHtml(v.unit)}</strong>
+                    <br>កម្រិតជូនដំណឹង: ≤ ${U.formatQty(v.lowStockThreshold)} ${U.escapeHtml(v.unit)}
+                  </div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <div style="font-size:15px; font-weight:800; color:${isOut ? 'var(--danger)' : 'var(--amber)'};">
+                    សល់ ${U.formatQty(v.stock)} ${U.escapeHtml(v.unit)}
+                  </div>
+                  <span class="badge ${isOut ? 'badge-red' : 'badge-amber'}">${isOut ? '🔴 អស់ស្តុក' : '🟠 ជិតអស់ស្តុក'}</span>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+      bodyHtml = `
+        <div class="card">
+          <div class="card-title">
+            <span>⚠️ របាយការណ៍អស់ស្តុក &amp; ជិតអស់ស្តុក</span>
+            <span class="badge badge-red">${d.outItems.length} អស់ • ${d.lowItems.length} ជិតអស់</span>
+          </div>
+
+          <div class="chip-row">
+            <button type="button" class="chip ${stockFilter === 'both' ? 'active' : ''}" data-st-filter="both">ទាំងអស់ (${d.outItems.length + d.lowItems.length})</button>
+            <button type="button" class="chip ${stockFilter === 'out' ? 'active' : ''}" data-st-filter="out">🔴 អស់ស្តុក (${d.outItems.length})</button>
+            <button type="button" class="chip ${stockFilter === 'low' ? 'active' : ''}" data-st-filter="low">🟠 ជិតអស់ស្តុក (${d.lowItems.length})</button>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:7px; margin-bottom:12px;">
+            <button id="rp-print-a4" type="button" class="btn btn-sm btn-primary">🖨️ Print របាយការណ៍ (A4)</button>
+            <button id="rp-print-80" type="button" class="btn btn-sm btn-blue">🧾 Print 80mm Wi-Fi</button>
+            <button id="rp-copy-txt" type="button" class="btn btn-sm btn-outline">📋 ចម្លងបញ្ជីទិញ</button>
+            <button id="rp-dl-csv" type="button" class="btn btn-sm btn-soft-green">📥 Excel (CSV)</button>
+          </div>
+
+          <div>${rowsHtml}</div>
+        </div>
+      `;
+    }
+
+    container.innerHTML = `
+      <div class="module-header">
+        <h2 class="module-title">📊 របាយការណ៍អាជីវកម្ម (Reports)</h2>
+      </div>
+
+      <!-- Report Selector Grid (2x2 clean mobile buttons, NOT a scrollable top tab bar) -->
+      <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin-bottom:12px;">
+        <button type="button" class="btn btn-sm ${activeTab === 'sales' ? 'btn-primary' : 'btn-outline'}" data-rp-tab="sales">📈 របាយការណ៍លក់</button>
+        <button type="button" class="btn btn-sm ${activeTab === 'products' ? 'btn-primary' : 'btn-outline'}" data-rp-tab="products">🥬 លក់តាមទំនិញ</button>
+        <button type="button" class="btn btn-sm ${activeTab === 'customers' ? 'btn-primary' : 'btn-outline'}" data-rp-tab="customers">👥 អតិថិជនទិញ</button>
+        <button type="button" class="btn btn-sm ${activeTab === 'stock-alert' ? 'btn-danger' : 'btn-outline'}" data-rp-tab="stock-alert">⚠️ អស់ &amp; ជិតអស់ស្តុក</button>
+      </div>
+
+      ${showDateBar ? `
+        <div class="card" style="padding:11px 12px;">
+          <div class="chip-row" style="margin-bottom:8px;">
+            <button type="button" class="chip ${datePreset === 'today' ? 'active' : ''}" data-rp-date="today">ថ្ងៃនេះ</button>
+            <button type="button" class="chip ${datePreset === '7d' ? 'active' : ''}" data-rp-date="7d">7 ថ្ងៃ</button>
+            <button type="button" class="chip ${datePreset === 'month' ? 'active' : ''}" data-rp-date="month">ខែនេះ</button>
+            <button type="button" class="chip ${datePreset === 'all' ? 'active' : ''}" data-rp-date="all">ទាំងអស់</button>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+            <input id="rp-from" type="date" class="input" value="${U.escapeHtml(customFrom)}" style="flex:1; min-height:38px; padding:4px 8px; font-size:13.5px;">
+            <span style="font-weight:700; color:var(--text-muted);">ដល់</span>
+            <input id="rp-to" type="date" class="input" value="${U.escapeHtml(customTo)}" style="flex:1; min-height:38px; padding:4px 8px; font-size:13.5px;">
+          </div>
+        </div>
+      ` : ''}
+
+      ${bodyHtml}
+    `;
+
+    // Bind report tab buttons
+    container.querySelectorAll('[data-rp-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.getAttribute('data-rp-tab');
+        render(container);
+      });
+    });
+
+    // Bind date range filters
+    container.querySelectorAll('[data-rp-date]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        datePreset = btn.getAttribute('data-rp-date');
+        render(container);
+      });
+    });
+
+    const fromInp = container.querySelector('#rp-from');
+    const toInp = container.querySelector('#rp-to');
+    if (fromInp && toInp) {
+      const onDatePick = () => {
+        customFrom = fromInp.value;
+        customTo = toInp.value;
+        datePreset = 'custom';
+        render(container);
+      };
+      fromInp.addEventListener('change', onDatePick);
+      toInp.addEventListener('change', onDatePick);
+    }
+
+    container.querySelectorAll('[data-st-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        stockFilter = btn.getAttribute('data-st-filter');
+        render(container);
+      });
+    });
+
+    // Bind Print / Copy / CSV per active report
+    const printA4Btn = container.querySelector('#rp-print-a4');
+    const print80Btn = container.querySelector('#rp-print-80');
+    const copyBtn = container.querySelector('#rp-copy-txt');
+    const csvBtn = container.querySelector('#rp-dl-csv');
+
+    if (activeTab === 'stock-alert') {
+      if (printA4Btn) printA4Btn.addEventListener('click', () => printStockAlertReport('a4', stockFilter));
+      if (print80Btn) print80Btn.addEventListener('click', () => printStockAlertReport('80mm', stockFilter));
+      if (copyBtn) {
+        copyBtn.addEventListener('click', () => {
+          const d = computeStockAlertData(state, stockFilter);
+          const lines = [
+            `⚠️ បញ្ជីបន្លែអស់ស្តុក & ជិតអស់ស្តុក — ${cfg.shopName || ''}`,
+            `📅 ថ្ងៃទី ${U.formatDateTime(new Date())}`,
+            `━━━━━━━━━━━━━━━━━━`,
+            ...d.combined.map((v, i) => `${i + 1}. ${v.name}: សល់ ${U.formatQty(v.stock)} ${v.unit} (${S.getStockStatus(v) === 'out' ? 'អស់ស្តុក' : 'ជិតអស់'}) — ទិញ ~${U.formatRiel(v.purchaseCost)}`)
+          ];
+          U.copyText(lines.join('\n'));
+        });
+      }
+      if (csvBtn) {
+        csvBtn.addEventListener('click', () => {
+          const d = computeStockAlertData(state, stockFilter);
+          downloadCsv(`stock-alert-${U.todayISO()}.csv`,
+            ['ឈ្មោះបន្លែ', 'Barcode', 'ឯកតា', 'ស្តុកនៅសល់', 'កម្រិតជូនដំណឹង', 'ថ្លៃទិញចូល', 'ស្ថានភាព'],
+            d.combined.map(v => [v.name, v.barcode || '', v.unit, v.stock, v.lowStockThreshold, v.purchaseCost, S.getStockStatus(v) === 'out' ? 'អស់ស្តុក' : 'ជិតអស់'])
+          );
+        });
+      }
+    } else if (activeTab === 'sales') {
+      const d = computeSalesData(state, bounds);
+      if (printA4Btn) {
+        printA4Btn.addEventListener('click', () => {
+          const rows = d.sales.map((s, i) => {
+            const tot = U.parsePrice(s.total);
+            const pd = Math.min(tot, U.parsePrice(s.paid));
+            const rem = Math.max(0, tot - pd);
+            return `<tr><td>${i + 1}</td><td>${U.escapeHtml(s.invoiceNo || s.id)}</td><td>${U.formatDateTime(s.date)}</td><td>${U.escapeHtml(s.customerName)}</td><td style="text-align:right;">${U.formatRiel(tot)}</td><td style="text-align:right;">${U.formatRiel(pd)}</td><td style="text-align:right;">${U.formatRiel(rem)}</td></tr>`;
+          }).join('');
+          printHtmlReport(`
+            <div class="report-print-sheet">
+              <h2>📈 របាយការណ៍លក់ (Sales Report)</h2>
+              <div class="rp-meta">${U.escapeHtml(cfg.shopName || '')} • កាលបរិច្ឆេទ: ${U.escapeHtml(bounds.label)}</div>
+              <div class="rp-summary">
+                <div>វិក្កយបត្រ: <strong>${d.count}</strong></div>
+                <div>ចំណូលសរុប: <strong>${U.formatRiel(d.totalSales)}</strong></div>
+                <div>បានទទួល: <strong>${U.formatRiel(d.totalPaid)}</strong></div>
+                <div>ជំពាក់: <strong>${U.formatRiel(d.totalUnpaid)}</strong></div>
+                <div>ចំណេញប៉ាន់ស្មាន: <strong>${U.formatRiel(d.estProfit)}</strong></div>
+              </div>
+              <table class="rp-table">
+                <thead><tr><th>#</th><th>វិក្កយបត្រ</th><th>ថ្ងៃម៉ោង</th><th>អតិថិជន</th><th>សរុប</th><th>បានបង់</th><th>ជំពាក់</th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          `, 'a4');
+        });
+      }
+      if (print80Btn) {
+        print80Btn.addEventListener('click', () => {
+          const rows = d.dailyList.map(day => `
+            <tr><td>${U.formatDate(day.date)} (${day.count})</td><td style="text-align:right; font-weight:700;">${U.formatRiel(day.total)}</td></tr>
+          `).join('');
+          printHtmlReport(`
+            <div class="thermal-receipt">
+              <div class="tr-center tr-shop">${U.escapeHtml(cfg.shopName || '')}</div>
+              <div class="tr-center" style="font-weight:800;">📈 របាយការណ៍លក់</div>
+              <div class="tr-center tr-sub">${U.escapeHtml(bounds.label)}</div>
+              <div class="tr-hr"></div>
+              <div class="tr-row"><span>វិក្កយបត្រ:</span><strong>${d.count}</strong></div>
+              <div class="tr-row"><span>លក់សរុប:</span><strong>${U.formatRiel(d.totalSales)}</strong></div>
+              <div class="tr-row"><span>បានទទួល:</span><strong>${U.formatRiel(d.totalPaid)}</strong></div>
+              <div class="tr-row"><span>នៅជំពាក់:</span><strong>${U.formatRiel(d.totalUnpaid)}</strong></div>
+              <div class="tr-row"><span>ចំណេញ ~:</span><strong>${U.formatRiel(d.estProfit)}</strong></div>
+              <div class="tr-hr"></div>
+              <table class="tr-table"><thead><tr><th style="text-align:left;">ថ្ងៃ (ប៊ីល)</th><th style="text-align:right;">ចំណូល</th></tr></thead><tbody>${rows}</tbody></table>
+            </div>
+          `, '80mm');
+        });
+      }
+      if (copyBtn) {
+        copyBtn.addEventListener('click', () => {
+          const lines = [
+            `📈 របាយការណ៍លក់ — ${cfg.shopName || ''}`,
+            `📅 ${bounds.label}`,
+            `━━━━━━━━━━━━━━━━━━`,
+            `🧾 វិក្កយបត្រសរុប: ${d.count}`,
+            `💰 ចំណូលលក់សរុប: ${U.formatRiel(d.totalSales)}`,
+            `💵 បានទទួលប្រាក់: ${U.formatRiel(d.totalPaid)}`,
+            `📌 នៅជំពាក់: ${U.formatRiel(d.totalUnpaid)}`,
+            `📈 ចំណេញប៉ាន់ស្មាន: ${U.formatRiel(d.estProfit)}`,
+            `━━━━━━━━━━━━━━━━━━`,
+            ...d.dailyList.map(day => `• ${U.formatDate(day.date)}: ${day.count} ប៊ីល = ${U.formatRiel(day.total)}`)
+          ];
+          U.copyText(lines.join('\n'));
+        });
+      }
+      if (csvBtn) {
+        csvBtn.addEventListener('click', () => {
+          downloadCsv(`sales-report-${U.todayISO()}.csv`,
+            ['លេខវិក្កយបត្រ', 'កាលបរិច្ឆេទ', 'អតិថិជន', 'ប្រភេទតម្លៃ', 'សរុប', 'បានបង់', 'នៅជំពាក់'],
+            d.sales.map(s => [s.invoiceNo || s.id, U.formatDateTime(s.date), s.customerName, s.priceType, s.total, s.paid, Math.max(0, U.parsePrice(s.total) - U.parsePrice(s.paid))])
+          );
+        });
+      }
+    } else if (activeTab === 'products') {
+      const d = computeProductSalesData(state, bounds);
+      if (printA4Btn) {
+        printA4Btn.addEventListener('click', () => {
+          const rows = d.list.map((p, i) => `
+            <tr><td>${i + 1}</td><td><strong>${U.escapeHtml(p.name)}</strong></td><td style="text-align:center;">${U.formatQty(p.qtySold)} ${U.escapeHtml(p.unit)}</td><td style="text-align:right;">${U.formatRiel(p.revenue)}</td><td style="text-align:right;">${U.formatRiel(p.revenue - p.cost)}</td><td style="text-align:center;">${U.formatQty(p.stock)} ${U.escapeHtml(p.unit)}</td></tr>
+          `).join('');
+          printHtmlReport(`
+            <div class="report-print-sheet">
+              <h2>🥬 របាយការណ៍លក់តាមទំនិញ (Product Sales Report)</h2>
+              <div class="rp-meta">${U.escapeHtml(cfg.shopName || '')} • កាលបរិច្ឆេទ: ${U.escapeHtml(bounds.label)}</div>
+              <div class="rp-summary">
+                <div>ចំនួនមុខទំនិញលក់ចេញ: <strong>${d.list.length} មុខ</strong></div>
+                <div>ចំណូលសរុប: <strong>${U.formatRiel(d.totalRevenue)}</strong></div>
+                <div>ចំណេញប៉ាន់ស្មាន: <strong>${U.formatRiel(d.totalProfit)}</strong></div>
+              </div>
+              <table class="rp-table">
+                <thead><tr><th>#</th><th>ឈ្មោះបន្លែ</th><th>ចំនួនលក់ចេញ</th><th>ចំណូលសរុប</th><th>ចំណេញ ~</th><th>ស្តុកនៅសល់</th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          `, 'a4');
+        });
+      }
+      if (print80Btn) {
+        print80Btn.addEventListener('click', () => {
+          const rows = d.list.map((p, i) => `
+            <tr><td>${i + 1}. ${U.escapeHtml(p.name)}<br><small>${U.formatQty(p.qtySold)} ${U.escapeHtml(p.unit)}</small></td><td style="text-align:right; font-weight:700;">${U.formatRiel(p.revenue)}</td></tr>
+          `).join('');
+          printHtmlReport(`
+            <div class="thermal-receipt">
+              <div class="tr-center tr-shop">${U.escapeHtml(cfg.shopName || '')}</div>
+              <div class="tr-center" style="font-weight:800;">🥬 លក់តាមទំនិញ</div>
+              <div class="tr-center tr-sub">${U.escapeHtml(bounds.label)}</div>
+              <div class="tr-hr"></div>
+              <table class="tr-table"><thead><tr><th style="text-align:left;">បន្លែ</th><th style="text-align:right;">ចំណូល</th></tr></thead><tbody>${rows}</tbody></table>
+              <div class="tr-hr"></div>
+              <div class="tr-row tr-grand"><span>សរុប:</span><strong>${U.formatRiel(d.totalRevenue)}</strong></div>
+            </div>
+          `, '80mm');
+        });
+      }
+      if (copyBtn) {
+        copyBtn.addEventListener('click', () => {
+          const lines = [
+            `🥬 របាយការណ៍លក់តាមទំនិញ — ${cfg.shopName || ''}`,
+            `📅 ${bounds.label}`,
+            `━━━━━━━━━━━━━━━━━━`,
+            ...d.list.map((p, i) => `${i + 1}. ${p.name}: ${U.formatQty(p.qtySold)} ${p.unit} = ${U.formatRiel(p.revenue)} (ស្តុកសល់ ${U.formatQty(p.stock)})`),
+            `━━━━━━━━━━━━━━━━━━`,
+            `💰 សរុបចំណូល: ${U.formatRiel(d.totalRevenue)}`
+          ];
+          U.copyText(lines.join('\n'));
+        });
+      }
+      if (csvBtn) {
+        csvBtn.addEventListener('click', () => {
+          downloadCsv(`product-sales-report-${U.todayISO()}.csv`,
+            ['ឈ្មោះបន្លែ', 'ឯកតា', 'ចំនួនលក់ចេញ', 'ចំណូលសរុប', 'ចំណេញប៉ាន់ស្មាន', 'ស្តុកនៅសល់'],
+            d.list.map(p => [p.name, p.unit, p.qtySold, p.revenue, p.revenue - p.cost, p.stock])
+          );
+        });
+      }
+    } else if (activeTab === 'customers') {
+      const d = computeCustomerBuyData(state, bounds);
+      if (printA4Btn) {
+        printA4Btn.addEventListener('click', () => {
+          const rows = d.list.map((c, i) => `
+            <tr><td>${i + 1}</td><td><strong>${U.escapeHtml(c.name)}</strong><br><small>${U.escapeHtml(c.contact || '')}</small></td><td style="text-align:center;">${c.invoices}</td><td style="text-align:right;">${U.formatRiel(c.totalBought)}</td><td style="text-align:right;">${U.formatRiel(c.totalPaid)}</td><td style="text-align:right; color:${c.unpaid > 0 ? '#b91c1c' : '#15803d'}; font-weight:700;">${U.formatRiel(c.unpaid)}</td></tr>
+          `).join('');
+          printHtmlReport(`
+            <div class="report-print-sheet">
+              <h2>👥 របាយការណ៍អតិថិជនទិញ (Customer Buy Report)</h2>
+              <div class="rp-meta">${U.escapeHtml(cfg.shopName || '')} • កាលបរិច្ឆេទ: ${U.escapeHtml(bounds.label)}</div>
+              <div class="rp-summary">
+                <div>ចំនួនអតិថិជន: <strong>${d.list.length} នាក់</strong></div>
+                <div>ទិញសរុប: <strong>${U.formatRiel(d.grandTotal)}</strong></div>
+                <div>នៅជំពាក់សរុប: <strong>${U.formatRiel(d.grandUnpaid)}</strong></div>
+              </div>
+              <table class="rp-table">
+                <thead><tr><th>#</th><th>ឈ្មោះអតិថិជន</th><th>វិក្កយបត្រ</th><th>ទិញសរុប</th><th>បានបង់</th><th>នៅជំពាក់</th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          `, 'a4');
+        });
+      }
+      if (print80Btn) {
+        print80Btn.addEventListener('click', () => {
+          const rows = d.list.map((c, i) => `
+            <tr><td>${i + 1}. ${U.escapeHtml(c.name)} (${c.invoices})<br><small>ជំពាក់: ${U.formatRiel(c.unpaid)}</small></td><td style="text-align:right; font-weight:700;">${U.formatRiel(c.totalBought)}</td></tr>
+          `).join('');
+          printHtmlReport(`
+            <div class="thermal-receipt">
+              <div class="tr-center tr-shop">${U.escapeHtml(cfg.shopName || '')}</div>
+              <div class="tr-center" style="font-weight:800;">👥 អតិថិជនទិញ</div>
+              <div class="tr-center tr-sub">${U.escapeHtml(bounds.label)}</div>
+              <div class="tr-hr"></div>
+              <table class="tr-table"><thead><tr><th style="text-align:left;">អតិថិជន</th><th style="text-align:right;">ទិញសរុប</th></tr></thead><tbody>${rows}</tbody></table>
+              <div class="tr-hr"></div>
+              <div class="tr-row tr-grand"><span>សរុប:</span><strong>${U.formatRiel(d.grandTotal)}</strong></div>
+            </div>
+          `, '80mm');
+        });
+      }
+      if (copyBtn) {
+        copyBtn.addEventListener('click', () => {
+          const lines = [
+            `👥 របាយការណ៍អតិថិជនទិញ — ${cfg.shopName || ''}`,
+            `📅 ${bounds.label}`,
+            `━━━━━━━━━━━━━━━━━━`,
+            ...d.list.map((c, i) => `${i + 1}. ${c.name}: ${c.invoices} ប៊ីល | ទិញ ${U.formatRiel(c.totalBought)} | ជំពាក់ ${U.formatRiel(c.unpaid)}`),
+            `━━━━━━━━━━━━━━━━━━`,
+            `💰 ទិញសរុប: ${U.formatRiel(d.grandTotal)} | ជំពាក់សរុប: ${U.formatRiel(d.grandUnpaid)}`
+          ];
+          U.copyText(lines.join('\n'));
+        });
+      }
+      if (csvBtn) {
+        csvBtn.addEventListener('click', () => {
+          downloadCsv(`customer-buy-report-${U.todayISO()}.csv`,
+            ['ឈ្មោះអតិថិជន', 'ទំនាក់ទំនង', 'ចំនួនវិក្កយបត្រ', 'ទិញសរុប', 'បានបង់', 'នៅជំពាក់', 'ទិញចុងក្រោយ'],
+            d.list.map(c => [c.name, c.contact, c.invoices, c.totalBought, c.totalPaid, c.unpaid, U.formatDate(c.lastDate)])
+          );
+        });
+      }
+    }
+  }
+
+  window.VeggieApp.Modules = window.VeggieApp.Modules || {};
+  window.VeggieApp.Modules.reports = { render, printStockAlertReport };
 })();
 
 
@@ -7680,6 +9348,7 @@ img {
     pos: '🛒 លក់ & វិក្កយបត្រ',
     purchases: '🚚 ទិញចូល',
     debts: '💳 បំណុល',
+    reports: '📊 របាយការណ៍',
     settings: '⚙️ ការកំណត់ & ឯកសារ'
   };
 
