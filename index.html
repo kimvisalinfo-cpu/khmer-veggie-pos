@@ -2228,6 +2228,8 @@ img {
     const purchases = [
       {
         id: 'pur1',
+        buyNo: 'BUY-20261207-001',
+        status: 'confirmed',
         date: now - dayMs,
         supplierName: 'ចម្ការបន្លែ កោះធំ',
         vegId: 'v1',
@@ -2237,10 +2239,13 @@ img {
         unitCost: 2200,
         total: 77000,
         paid: 77000,
+        note: 'ដឹកជញ្ជូនពេលព្រឹក',
         payments: [{ amount: 77000, date: now - dayMs, note: 'បង់សាច់ប្រាក់' }]
       },
       {
         id: 'pur2',
+        buyNo: 'BUY-20261208-001',
+        status: 'confirmed',
         date: now - 7200000,
         supplierName: 'អ្នកបោះដុំ ផ្សារដើមគរ - បងសុខ',
         vegId: 'v7',
@@ -2250,6 +2255,7 @@ img {
         unitCost: 7500,
         total: 112500,
         paid: 50000,
+        note: '',
         payments: [{ amount: 50000, date: now - 7200000, note: 'កក់មុន' }]
       }
     ];
@@ -2375,6 +2381,12 @@ img {
       }
     });
 
+    const rawPurchases = Array.isArray(raw.purchases) ? raw.purchases : [];
+    rawPurchases.forEach((p, idx) => {
+      if (!p.status) p.status = 'confirmed';
+      if (!p.buyNo) p.buyNo = `BUY-${String(idx + 1).padStart(3, '0')}`;
+    });
+
     return {
       version: 1,
       updatedAt: Number(raw.updatedAt) || Date.now(),
@@ -2387,7 +2399,7 @@ img {
       customerGroups: Array.isArray(raw.customerGroups) ? raw.customerGroups : demo.customerGroups,
       customers: Array.isArray(raw.customers) ? raw.customers : [],
       sales: Array.isArray(raw.sales) ? raw.sales : [],
-      purchases: Array.isArray(raw.purchases) ? raw.purchases : [],
+      purchases: rawPurchases,
       spoilage: Array.isArray(raw.spoilage) ? raw.spoilage : []
     };
   }
@@ -2553,6 +2565,7 @@ img {
     let unpaidPurchasesCount = 0;
 
     s.purchases.forEach(pur => {
+      if (pur.status === 'cancelled') return;
       const total = U.parsePrice(pur.total);
       const paid = Math.min(total, U.parsePrice(pur.paid));
       const balance = Math.max(0, total - paid);
@@ -5040,7 +5053,7 @@ img {
   function getSupplierPurchases(state, supName) {
     const key = (supName || '').trim().toLowerCase();
     return (state.purchases || []).filter(
-      p => (p.supplierName || '').trim().toLowerCase() === key
+      p => p.status !== 'cancelled' && (p.supplierName || '').trim().toLowerCase() === key
     );
   }
 
@@ -6473,6 +6486,9 @@ img {
   let searchQuery = '';
   let cart = []; // [{ vegId, qty, unitPrice, bargained }]
   let expressScanMode = false; // Scan barcode -> instant invoice & Wi-Fi print
+  // Sell Management (History) Search & Filter state
+  let sellSearchQuery = '';
+  let sellStatusFilter = 'all'; // 'all' | 'unpaid' | 'partial' | 'paid' | 'today'
 
   function getMasterPrice(veg) {
     return priceType === 'wholesale'
@@ -7116,9 +7132,39 @@ img {
         `;
       }).join('');
 
-    const historyHtml = state.sales.length === 0
-      ? `<div class="empty-state"><div class="empty-state-icon">🧾</div>មិនទាន់មានប្រវត្តិលក់ទេ</div>`
-      : state.sales.map(sale => {
+    const todayStr = U.todayISO();
+    const sq = sellSearchQuery.trim().toLowerCase();
+    const filteredSales = state.sales.filter(sale => {
+      const total = U.parsePrice(sale.total);
+      const paid = Math.min(total, U.parsePrice(sale.paid));
+      const bal = Math.max(0, total - paid);
+
+      if (sellStatusFilter === 'unpaid' && paid > 0) return false;
+      if (sellStatusFilter === 'partial' && !(paid > 0 && bal > 0)) return false;
+      if (sellStatusFilter === 'paid' && bal > 0) return false;
+      if (sellStatusFilter === 'today') {
+        const d = sale.date ? new Date(sale.date) : new Date();
+        const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        if (iso !== todayStr) return false;
+      }
+
+      if (sq) {
+        const matchInv = (sale.invoiceNo || sale.id || '').toLowerCase().includes(sq);
+        const matchCus = (sale.customerName || '').toLowerCase().includes(sq);
+        const matchContact = (sale.customerContact || '').toLowerCase().includes(sq);
+        const matchItems = (sale.items || []).some(it => (it.name || '').toLowerCase().includes(sq));
+        if (!matchInv && !matchCus && !matchContact && !matchItems) return false;
+      }
+      return true;
+    });
+
+    const sellSumTotal = filteredSales.reduce((s, x) => s + U.parsePrice(x.total), 0);
+    const sellSumPaid = filteredSales.reduce((s, x) => s + Math.min(U.parsePrice(x.total), U.parsePrice(x.paid)), 0);
+    const sellSumUnpaid = Math.max(0, sellSumTotal - sellSumPaid);
+
+    const historyHtml = filteredSales.length === 0
+      ? `<div class="empty-state"><div class="empty-state-icon">🧾</div>រកមិនឃើញប្រវត្តិលក់ដែលត្រូវគ្នាទេ</div>`
+      : filteredSales.map(sale => {
         const total = U.parsePrice(sale.total);
         const paid = Math.min(total, U.parsePrice(sale.paid));
         const bal = Math.max(0, total - paid);
@@ -7219,9 +7265,42 @@ img {
         <div class="card" id="pos-cart-wrap"></div>
       </div>
 
-      <!-- Sales History -->
+      <!-- Sell Management: Summary + Search + Filter + List -->
       <div style="margin-top:18px;">
-        <h3 style="margin:0 0 10px; font-size:17px; font-weight:800;">📜 ប្រវត្តិការលក់ &amp; វិក្កយបត្រ (${state.sales.length})</h3>
+        <h3 style="margin:0 0 10px; font-size:17px; font-weight:800;">📊 គ្រប់គ្រងការលក់ (Sell Management — ${filteredSales.length}/${state.sales.length})</h3>
+
+        <div class="kpi-grid" style="margin-bottom:10px;">
+          <div class="kpi-card">
+            <div class="kpi-label">🧾 ចំនួនប៊ីល</div>
+            <div class="kpi-value">${filteredSales.length}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">💰 លក់សរុប</div>
+            <div class="kpi-value text-green">${U.formatRiel(sellSumTotal)}</div>
+          </div>
+          <div class="kpi-card kpi-purchases">
+            <div class="kpi-label">💵 បានទទួល</div>
+            <div class="kpi-value text-blue">${U.formatRiel(sellSumPaid)}</div>
+          </div>
+          <div class="kpi-card kpi-debts">
+            <div class="kpi-label">📌 នៅជំពាក់</div>
+            <div class="kpi-value text-danger">${U.formatRiel(sellSumUnpaid)}</div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:10px 12px; margin-bottom:10px;">
+          <div class="search-box" style="margin-bottom:8px;">
+            <input id="sell-mgmt-search" type="search" class="input" value="${U.escapeHtml(sellSearchQuery)}" placeholder="🔍 ស្វែងរកលេខវិក្កយបត្រ, ឈ្មោះអតិថិជន, លេខទូរស័ព្ទ ឬ ឈ្មោះបន្លែ...">
+          </div>
+          <div class="chip-row" style="margin-bottom:0;">
+            <button type="button" class="chip ${sellStatusFilter === 'all' ? 'active' : ''}" data-sell-filter="all">ទាំងអស់</button>
+            <button type="button" class="chip ${sellStatusFilter === 'today' ? 'active' : ''}" data-sell-filter="today">ថ្ងៃនេះ</button>
+            <button type="button" class="chip ${sellStatusFilter === 'unpaid' ? 'active' : ''}" data-sell-filter="unpaid">មិនទាន់បង់</button>
+            <button type="button" class="chip ${sellStatusFilter === 'partial' ? 'active' : ''}" data-sell-filter="partial">បានបង់ខ្លះ</button>
+            <button type="button" class="chip ${sellStatusFilter === 'paid' ? 'active' : ''}" data-sell-filter="paid">បានបង់រួច</button>
+          </div>
+        </div>
+
         <div>${historyHtml}</div>
       </div>
     `;
@@ -7373,6 +7452,27 @@ img {
       });
     });
 
+    // Sell Management Search & Filters
+    const sellSearchInp = container.querySelector('#sell-mgmt-search');
+    if (sellSearchInp) {
+      sellSearchInp.addEventListener('input', () => {
+        sellSearchQuery = sellSearchInp.value;
+        const pos = sellSearchInp.selectionStart;
+        render(container);
+        const next = container.querySelector('#sell-mgmt-search');
+        if (next) {
+          next.focus();
+          try { next.setSelectionRange(pos, pos); } catch (_) {}
+        }
+      });
+    }
+    container.querySelectorAll('[data-sell-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        sellStatusFilter = btn.getAttribute('data-sell-filter');
+        render(container);
+      });
+    });
+
     // Sales History Actions
     container.querySelectorAll('[data-view-inv]').forEach(btn => {
       btn.addEventListener('click', () => openInvoiceModal(btn.getAttribute('data-view-inv')));
@@ -7427,6 +7527,477 @@ img {
 
   let selectedVegId = '';
   let supplierInputVal = '';
+  let buySearchQuery = '';
+  let buyStatusFilter = 'all'; // 'all' | 'pending' | 'confirmed' | 'cancelled'
+  let buyPayFilter = 'all';    // 'all' | 'paid' | 'owed'
+  let buyDateFilter = '';      // '' or YYYY-MM-DD
+
+  function toISODate(ts) {
+    const d = ts ? new Date(ts) : new Date();
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function generateBuyOrderNo(purchases) {
+    const d = new Date();
+    const prefix = `BUY-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-`;
+    let maxSeq = 0;
+    (purchases || []).forEach(p => {
+      if (p.buyNo && p.buyNo.startsWith(prefix)) {
+        const n = parseInt(p.buyNo.slice(prefix.length), 10);
+        if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+      }
+    });
+    return prefix + String(maxSeq + 1).padStart(3, '0');
+  }
+
+  function getOrderStatusMeta(status) {
+    if (status === 'pending') return { label: '⏳ រង់ចាំបញ្ជាក់', cls: 'badge-amber', color: '#b45309' };
+    if (status === 'cancelled') return { label: '❌ បានបោះបង់', cls: 'badge-gray', color: '#64748b' };
+    return { label: '✅ បានបញ្ជាក់', cls: 'badge-green', color: '#15803d' };
+  }
+
+  function buildBuyReceiptText(p) {
+    const state = S.getState();
+    const cfg = state.settings;
+    const total = U.parsePrice(p.total);
+    const paid = Math.min(total, U.parsePrice(p.paid));
+    const bal = Math.max(0, total - paid);
+    const stMeta = getOrderStatusMeta(p.status || 'confirmed');
+    const payText = bal <= 0 ? '✅ បង់លុយរួច' : (paid > 0 ? `⏳ បង់ខ្លះ (ជំពាក់ ${U.formatRiel(bal)})` : '📌 ជំពាក់អ្នកផ្គត់ផ្គង់');
+
+    return [
+      `🚚 វិក្កយបត្រទិញចូល (BUY ORDER RECEIPT)`,
+      `🏪 ហាង: ${cfg.shopName || 'ហាងបន្លែស្រស់'}`,
+      cfg.shopPhone ? `📞 ${cfg.shopPhone}` : '',
+      `━━━━━━━━━━━━━━━━━━`,
+      `🧾 លេខបញ្ជាទិញ: ${p.buyNo || p.id}`,
+      `📅 កាលបរិច្ឆេទ: ${U.formatDateTime(p.date)}`,
+      `📌 ស្ថានភាពបញ្ជាទិញ: ${stMeta.label}`,
+      `🤝 អ្នកបោះដុំ: ${p.supplierName || 'អ្នកផ្គត់ផ្គង់ទូទៅ'}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `🥬 បន្លែ: ${p.vegName}`,
+      `⚖️ ចំនួន: ${U.formatQty(p.qty)} ${p.unit}`,
+      `💵 ថ្លៃទិញចូល: ${U.formatRiel(p.unitCost)} / ${p.unit}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `💰 សរុបទឹកប្រាក់: ${U.formatRiel(total)}`,
+      `✅ បានបង់: ${U.formatRiel(paid)}`,
+      bal > 0 ? `📌 នៅជំពាក់: ${U.formatRiel(bal)}` : '',
+      `ស្ថានភាពប្រាក់: ${payText}`,
+      p.note ? `📝 កំណត់ចំណាំ: ${p.note}` : ''
+    ].filter(Boolean).join('\n');
+  }
+
+  function renderBuyReceiptCanvas(canvas, p) {
+    if (!canvas || !p) return;
+    const state = S.getState();
+    const cfg = state.settings;
+    const FONT = "'Kantumruy Pro', 'Noto Sans Khmer', 'Khmer OS Battambang', 'Leelawadee UI', sans-serif";
+    const total = U.parsePrice(p.total);
+    const paid = Math.min(total, U.parsePrice(p.paid));
+    const bal = Math.max(0, total - paid);
+    const stMeta = getOrderStatusMeta(p.status || 'confirmed');
+
+    const W = 860;
+    const H = 680;
+    const pad = 40;
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+
+    // Header
+    ctx.fillStyle = '#1e3a8a';
+    ctx.fillRect(0, 0, W, 152);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `800 34px ${FONT}`;
+    ctx.fillText('🚚 វិក្កយបត្រទិញចូល (BUY RECEIPT)', pad, 46);
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillStyle = '#dbeafe';
+    ctx.fillText(`🏪 ${cfg.shopName || 'ហាងបន្លែស្រស់'}${cfg.shopPhone ? '  •  📞 ' + cfg.shopPhone : ''}`, pad, 92);
+    ctx.font = `600 19px ${FONT}`;
+    ctx.fillText(`🧾 ${p.buyNo || p.id}   •   📅 ${U.formatDateTime(p.date)}`, pad, 126);
+
+    // Supplier & Order status box
+    let y = 176;
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.fillRect(pad, y, W - pad * 2, 108);
+    ctx.strokeRect(pad, y, W - pad * 2, 108);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = `700 19px ${FONT}`;
+    ctx.fillText('អ្នកបោះដុំ / អ្នកផ្គត់ផ្គង់:', pad + 20, y + 30);
+    ctx.fillStyle = '#15241b';
+    ctx.font = `800 26px ${FONT}`;
+    ctx.fillText(`🤝 ${p.supplierName || 'អ្នកផ្គត់ផ្គង់ទូទៅ'}`, pad + 20, y + 72, 490);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = stMeta.color;
+    ctx.font = `800 24px ${FONT}`;
+    ctx.fillText(stMeta.label, W - pad - 20, y + 54);
+    ctx.textAlign = 'left';
+
+    // Item Detail Box
+    y += 130;
+    ctx.fillStyle = '#eff6ff';
+    ctx.fillRect(pad, y, W - pad * 2, 48);
+    ctx.fillStyle = '#1e3a8a';
+    ctx.font = `700 20px ${FONT}`;
+    ctx.fillText('ឈ្មោះបន្លែ', pad + 16, y + 25);
+    ctx.textAlign = 'center';
+    ctx.fillText('ចំនួន', pad + 420, y + 25);
+    ctx.textAlign = 'right';
+    ctx.fillText('ថ្លៃទិញ', pad + 610, y + 25);
+    ctx.fillText('សរុប', W - pad - 16, y + 25);
+    ctx.textAlign = 'left';
+
+    y += 48;
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeRect(pad, y - 48, W - pad * 2, 114);
+    ctx.fillStyle = '#15241b';
+    ctx.font = `800 23px ${FONT}`;
+    ctx.fillText(`🥬 ${p.vegName}`, pad + 16, y + 34, 340);
+    ctx.textAlign = 'center';
+    ctx.font = `700 21px ${FONT}`;
+    ctx.fillText(`${U.formatQty(p.qty)} ${p.unit}`, pad + 420, y + 34);
+    ctx.textAlign = 'right';
+    ctx.fillText(U.formatRiel(p.unitCost), pad + 610, y + 34);
+    ctx.fillStyle = '#1d4ed8';
+    ctx.font = `800 23px ${FONT}`;
+    ctx.fillText(U.formatRiel(total), W - pad - 16, y + 34);
+    ctx.textAlign = 'left';
+
+    // Totals Box
+    y += 90;
+    ctx.fillStyle = '#f8faf8';
+    ctx.strokeStyle = '#bbf7d0';
+    ctx.lineWidth = 2;
+    ctx.fillRect(pad, y, W - pad * 2, 146);
+    ctx.strokeRect(pad, y, W - pad * 2, 146);
+
+    const payStatusLabel = p.status === 'cancelled'
+      ? '❌ បានបោះបង់'
+      : (bal <= 0 ? '✅ បង់លុយរួច' : (paid > 0 ? '⏳ បង់ខ្លះ' : '📌 ជំពាក់អ្នកផ្គត់ផ្គង់'));
+    ctx.fillStyle = bal <= 0 ? '#15803d' : '#dc2626';
+    ctx.font = `800 24px ${FONT}`;
+    ctx.fillText(payStatusLabel, pad + 24, y + 54);
+    if (p.note) {
+      ctx.fillStyle = '#475569';
+      ctx.font = `600 18px ${FONT}`;
+      ctx.fillText(`📝 ${p.note}`, pad + 24, y + 104, 370);
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#15241b';
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillText('សរុបទឹកប្រាក់:', W - pad - 220, y + 36);
+    ctx.fillStyle = '#1d4ed8';
+    ctx.font = `800 28px ${FONT}`;
+    ctx.fillText(U.formatRiel(total), W - pad - 20, y + 36);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = `600 20px ${FONT}`;
+    ctx.fillText('បានបង់:', W - pad - 220, y + 80);
+    ctx.fillStyle = '#15803d';
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillText(U.formatRiel(paid), W - pad - 20, y + 80);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = `700 20px ${FONT}`;
+    ctx.fillText('នៅជំពាក់:', W - pad - 220, y + 120);
+    ctx.fillStyle = bal > 0 ? '#dc2626' : '#15803d';
+    ctx.font = `800 23px ${FONT}`;
+    ctx.fillText(U.formatRiel(bal), W - pad - 20, y + 120);
+    ctx.textAlign = 'left';
+
+    // Footer
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#64748b';
+    ctx.font = `600 18px ${FONT}`;
+    ctx.fillText('ឯកសារបញ្ជាក់ការទិញចូលស្តុក — ផ្ទៀងផ្ទាត់រវាងហាង និងអ្នកបោះដុំ', W / 2, H - 30);
+    ctx.textAlign = 'left';
+  }
+
+  function printBuyReceiptThermal(p) {
+    const printArea = document.getElementById('print-area');
+    if (!printArea || !p) return;
+    const state = S.getState();
+    const cfg = state.settings;
+    const total = U.parsePrice(p.total);
+    const paid = Math.min(total, U.parsePrice(p.paid));
+    const bal = Math.max(0, total - paid);
+    const stMeta = getOrderStatusMeta(p.status || 'confirmed');
+
+    printArea.className = 'print-area print-thermal-80';
+    printArea.innerHTML = `
+      <div class="thermal-receipt">
+        <div class="tr-center tr-shop">${U.escapeHtml(cfg.shopName || 'ហាងបន្លែស្រស់')}</div>
+        <div class="tr-center" style="font-weight:800;">🚚 វិក្កយបត្រទិញចូល</div>
+        <div class="tr-hr"></div>
+        <div class="tr-row"><span>លេខប៊ីល:</span><strong>${U.escapeHtml(p.buyNo || p.id)}</strong></div>
+        <div class="tr-row"><span>ថ្ងៃទី:</span><span>${U.formatDateTime(p.date)}</span></div>
+        <div class="tr-row"><span>អ្នកបោះដុំ:</span><strong>${U.escapeHtml(p.supplierName || '-')}</strong></div>
+        <div class="tr-row"><span>ស្ថានភាព:</span><strong>${stMeta.label}</strong></div>
+        <div class="tr-hr"></div>
+        <div class="tr-row"><span>${U.escapeHtml(p.vegName)} (${U.formatQty(p.qty)} ${U.escapeHtml(p.unit)} × ${U.formatNumber(p.unitCost)})</span><strong>${U.formatRiel(total)}</strong></div>
+        <div class="tr-hr"></div>
+        <div class="tr-row tr-grand"><span>សរុប:</span><strong>${U.formatRiel(total)}</strong></div>
+        <div class="tr-row"><span>បានបង់:</span><span>${U.formatRiel(paid)}</span></div>
+        <div class="tr-row"><span>នៅជំពាក់:</span><strong>${U.formatRiel(bal)}</strong></div>
+        ${p.note ? `<div style="margin-top:4px; font-size:11px;">កំណត់ចំណាំ: ${U.escapeHtml(p.note)}</div>` : ''}
+        <div class="tr-hr"></div>
+        <div class="tr-center tr-foot">ផ្ទៀងផ្ទាត់ទិញចូលស្តុក</div>
+      </div>
+    `;
+    setTimeout(() => window.print(), 130);
+  }
+
+  function openBuyReceiptModal(purId) {
+    const state = S.getState();
+    const p = state.purchases.find(x => x.id === purId);
+    if (!p) return;
+    const status = p.status || 'confirmed';
+    const total = U.parsePrice(p.total);
+    const paid = Math.min(total, U.parsePrice(p.paid));
+    const bal = Math.max(0, total - paid);
+
+    U.openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">🧾 វិក្កយបត្រទិញចូល ${U.escapeHtml(p.buyNo || p.id)}</h3>
+        <button type="button" class="modal-close" data-close-modal>✕</button>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; gap:7px; margin-bottom:10px;">
+        <button id="br-dl-png" type="button" class="btn btn-sm btn-primary" style="flex:1;">📥 ទាញយក PNG</button>
+        <button id="br-copy-txt" type="button" class="btn btn-sm btn-outline" style="flex:1;">📋 ចម្លងអត្ថបទ</button>
+        <button id="br-print-80" type="button" class="btn btn-sm btn-blue">🧾 Print 80mm</button>
+        <button id="br-print-a4" type="button" class="btn btn-sm btn-soft-blue">🖨️ Print A4</button>
+      </div>
+
+      ${status === 'pending' ? `
+        <button id="br-confirm-now" type="button" class="btn btn-sm btn-primary btn-block" style="margin-bottom:10px;">
+          ✅ បញ្ជាក់ការទិញ &amp; បូកស្តុកឥឡូវនេះ
+        </button>
+      ` : ''}
+
+      ${status !== 'cancelled' && bal > 0 ? `
+        <button id="br-mark-paid" type="button" class="btn btn-sm btn-soft-green btn-block" style="margin-bottom:10px;">
+          💵 បញ្ជាក់ថាបានបង់លុយអ្នកផ្គត់ផ្គង់រួច
+        </button>
+      ` : ''}
+
+      <div class="canvas-preview-wrap">
+        <canvas id="br-canvas"></canvas>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal>បិទ</button>
+      </div>
+    `, box => {
+      const canvas = box.querySelector('#br-canvas');
+      renderBuyReceiptCanvas(canvas, p);
+
+      box.querySelector('#br-dl-png').addEventListener('click', () => {
+        U.downloadCanvasPng(canvas, `${p.buyNo || 'buy-receipt'}.png`);
+      });
+      box.querySelector('#br-copy-txt').addEventListener('click', () => {
+        U.copyText(buildBuyReceiptText(p));
+      });
+      box.querySelector('#br-print-80').addEventListener('click', () => {
+        printBuyReceiptThermal(p);
+      });
+      box.querySelector('#br-print-a4').addEventListener('click', () => {
+        const printArea = document.getElementById('print-area');
+        if (!printArea) return;
+        printArea.className = 'print-area print-a4';
+        printArea.innerHTML = `<img src="${canvas.toDataURL('image/png')}" alt="Buy Receipt">`;
+        setTimeout(() => window.print(), 130);
+      });
+
+      const confirmBtn = box.querySelector('#br-confirm-now');
+      if (confirmBtn) {
+        confirmBtn.addEventListener('click', async () => {
+          await confirmBuyOrder(p.id);
+          openBuyReceiptModal(p.id);
+        });
+      }
+
+      const paidBtn = box.querySelector('#br-mark-paid');
+      if (paidBtn) {
+        paidBtn.addEventListener('click', async () => {
+          const rem = Math.max(0, U.parsePrice(p.total) - U.parsePrice(p.paid));
+          p.paid = U.parsePrice(p.total);
+          p.payments = p.payments || [];
+          if (rem > 0) p.payments.push({ amount: rem, date: Date.now(), note: 'បង់ផ្តាច់ពីវិក្កយបត្រទិញ' });
+          await S.saveState();
+          U.showToast('បានបញ្ជាក់បង់លុយរួចរាល់! ✅', 'success');
+          window.VeggieApp.refreshCurrentView();
+          openBuyReceiptModal(p.id);
+        });
+      }
+    });
+  }
+
+  async function confirmBuyOrder(purId) {
+    const state = S.getState();
+    const p = state.purchases.find(x => x.id === purId);
+    if (!p || p.status === 'confirmed') return;
+
+    const veg = state.vegetables.find(v => v.id === p.vegId);
+    if (veg) {
+      veg.stock = U.roundQty(veg.stock + U.roundQty(p.qty));
+      if (U.parsePrice(p.unitCost) > 0) veg.purchaseCost = U.parsePrice(p.unitCost);
+    }
+    p.status = 'confirmed';
+    p.confirmedAt = Date.now();
+    await S.saveState();
+    U.showToast(`✅ បានបញ្ជាក់ការទិញ ${p.buyNo} និងបូកស្តុក +${U.formatQty(p.qty)} ${p.unit}!`, 'success');
+    window.VeggieApp.refreshCurrentView();
+  }
+
+  async function cancelBuyOrder(purId) {
+    const state = S.getState();
+    const p = state.purchases.find(x => x.id === purId);
+    if (!p || p.status === 'cancelled') return;
+
+    const wasConfirmed = (p.status || 'confirmed') === 'confirmed';
+    const ok = await U.confirmModal({
+      title: '🚫 បោះបង់ការបញ្ជាទិញ (Cancel Buy)',
+      message: wasConfirmed
+        ? `តើអ្នកចង់បោះបង់ប៊ីល "${p.buyNo || p.vegName}" មែនទេ? ស្តុកចំនួន ${U.formatQty(p.qty)} ${p.unit} នឹងត្រូវដកត្រឡប់វិញ។`
+        : `តើអ្នកចង់បោះបង់ការបញ្ជាទិញ "${p.buyNo || p.vegName}" មែនទេ?`,
+      confirmText: '🚫 បោះបង់ការទិញ',
+      danger: true
+    });
+    if (!ok) return;
+
+    if (wasConfirmed) {
+      const veg = state.vegetables.find(v => v.id === p.vegId);
+      if (veg) {
+        veg.stock = Math.max(0, U.roundQty(veg.stock - U.roundQty(p.qty)));
+      }
+    }
+    p.status = 'cancelled';
+    p.cancelledAt = Date.now();
+    await S.saveState();
+    U.showToast(`បានបោះបង់ការទិញ ${p.buyNo || ''} រួចរាល់!`, 'warn');
+    window.VeggieApp.refreshCurrentView();
+  }
+
+  function openEditBuyModal(purId) {
+    const state = S.getState();
+    const p = state.purchases.find(x => x.id === purId);
+    if (!p) return;
+
+    const vegOpts = state.vegetables.map(v =>
+      `<option value="${v.id}" ${v.id === p.vegId ? 'selected' : ''}>${U.escapeHtml(v.emoji || '🥬')} ${U.escapeHtml(v.name)} (${U.escapeHtml(v.unit)})</option>`
+    ).join('');
+
+    const isPaid = U.parsePrice(p.paid) >= U.parsePrice(p.total) && U.parsePrice(p.total) > 0;
+
+    U.openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">✏️ កែសម្រួលការទិញ — ${U.escapeHtml(p.buyNo || p.id)}</h3>
+        <button type="button" class="modal-close" data-close-modal>✕</button>
+      </div>
+      <form id="edit-buy-form" class="form-grid" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="eb-sup">អ្នកបោះដុំ / អ្នកផ្គត់ផ្គង់ *</label>
+          <input id="eb-sup" class="input" type="text" value="${U.escapeHtml(p.supplierName || '')}" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="eb-veg">បន្លែ *</label>
+          <select id="eb-veg" class="select">${vegOpts}</select>
+        </div>
+
+        <div class="form-grid form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="eb-qty">ចំនួនទិញចូល *</label>
+            <input id="eb-qty" class="input" type="number" inputmode="decimal" step="any" min="0" value="${U.roundQty(p.qty)}" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="eb-cost">ថ្លៃទិញក្នុង 1 ឯកតា (៛) *</label>
+            <input id="eb-cost" class="input" type="number" inputmode="numeric" step="any" min="0" value="${U.parsePrice(p.unitCost)}" required>
+          </div>
+        </div>
+
+        <div class="form-grid form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="eb-paid">ទឹកប្រាក់បានបង់រួច (៛)</label>
+            <input id="eb-paid" class="input" type="number" inputmode="numeric" step="any" min="0" value="${U.parsePrice(p.paid)}">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="eb-note">កំណត់ចំណាំ</label>
+            <input id="eb-note" class="input" type="text" value="${U.escapeHtml(p.note || '')}" placeholder="ឧ. ដឹកជញ្ជូនពេលព្រឹក...">
+          </div>
+        </div>
+
+        <div id="eb-total-preview" style="font-weight:800; color:var(--blue); font-size:15px;">
+          សរុបថ្មី: ${U.formatRiel(p.total)}
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>បោះបង់</button>
+          <button type="submit" class="btn btn-primary">💾 រក្សាទុកការកែប្រែ</button>
+        </div>
+      </form>
+    `, box => {
+      const qtyInp = box.querySelector('#eb-qty');
+      const costInp = box.querySelector('#eb-cost');
+      const paidInp = box.querySelector('#eb-paid');
+      const prevEl = box.querySelector('#eb-total-preview');
+
+      const syncPreview = () => {
+        const tot = Math.round(U.parseQty(qtyInp.value) * U.parsePrice(costInp.value));
+        prevEl.textContent = `សរុបថ្មី: ${U.formatRiel(tot)}`;
+        if (isPaid) paidInp.value = tot;
+      };
+      qtyInp.addEventListener('input', syncPreview);
+      costInp.addEventListener('input', syncPreview);
+
+      box.querySelector('#edit-buy-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const newVegId = box.querySelector('#eb-veg').value;
+        const newVeg = state.vegetables.find(v => v.id === newVegId);
+        const newQty = U.parseQty(qtyInp.value);
+        const newCost = U.parsePrice(costInp.value);
+        if (!newVeg || newQty <= 0) {
+          U.showToast('សូមជ្រើសបន្លែ និងបញ្ចូលចំនួនឱ្យធំជាង 0!', 'error');
+          return;
+        }
+
+        // Smart Stock Delta if already confirmed
+        if ((p.status || 'confirmed') === 'confirmed') {
+          const oldVeg = state.vegetables.find(v => v.id === p.vegId);
+          if (oldVeg) oldVeg.stock = Math.max(0, U.roundQty(oldVeg.stock - U.roundQty(p.qty)));
+          newVeg.stock = U.roundQty(newVeg.stock + newQty);
+          if (newCost > 0) newVeg.purchaseCost = newCost;
+        }
+
+        const newTotal = Math.round(newQty * newCost);
+        p.supplierName = box.querySelector('#eb-sup').value.trim() || 'អ្នកផ្គត់ផ្គង់ទូទៅ';
+        p.vegId = newVeg.id;
+        p.vegName = newVeg.name;
+        p.unit = newVeg.unit;
+        p.qty = newQty;
+        p.unitCost = newCost;
+        p.total = newTotal;
+        p.paid = Math.min(newTotal, U.parsePrice(paidInp.value));
+        p.note = box.querySelector('#eb-note').value.trim();
+
+        await S.saveState();
+        U.closeModal();
+        U.showToast(`បានកែសម្រួលប៊ីលទិញ ${p.buyNo || ''} រួចរាល់! ✅`, 'success');
+        window.VeggieApp.refreshCurrentView();
+      });
+    });
+  }
 
   function render(container) {
     const state = S.getState();
@@ -7443,33 +8014,78 @@ img {
         `<option value="${v.id}" ${v.id === selectedVegId ? 'selected' : ''}>${U.escapeHtml(v.emoji || '🥬')} ${U.escapeHtml(v.name)} (សល់ ${U.formatQty(v.stock)} ${U.escapeHtml(v.unit)})</option>`
       ).join('');
 
-    const historyHtml = state.purchases.length === 0
-      ? `<div class="empty-state"><div class="empty-state-icon">🚚</div>មិនទាន់មានប្រវត្តិទិញចូលទេ</div>`
-      : state.purchases.map(p => {
+    // Filter & Search Buy Orders
+    const q = buySearchQuery.trim().toLowerCase();
+    const filteredPurchases = state.purchases.filter(p => {
+      const st = p.status || 'confirmed';
+      if (buyStatusFilter !== 'all' && st !== buyStatusFilter) return false;
+
+      const tot = U.parsePrice(p.total);
+      const pd = Math.min(tot, U.parsePrice(p.paid));
+      const bal = Math.max(0, tot - pd);
+      if (buyPayFilter === 'paid' && bal > 0) return false;
+      if (buyPayFilter === 'owed' && (bal <= 0 || st === 'cancelled')) return false;
+
+      if (buyDateFilter && toISODate(p.date) !== buyDateFilter) return false;
+
+      if (q) {
+        const mNo = (p.buyNo || p.id || '').toLowerCase().includes(q);
+        const mSup = (p.supplierName || '').toLowerCase().includes(q);
+        const mVeg = (p.vegName || '').toLowerCase().includes(q);
+        const mNote = (p.note || '').toLowerCase().includes(q);
+        if (!mNo && !mSup && !mVeg && !mNote) return false;
+      }
+      return true;
+    });
+
+    const countAll = state.purchases.length;
+    const countPending = state.purchases.filter(p => p.status === 'pending').length;
+    const countConfirmed = state.purchases.filter(p => (p.status || 'confirmed') === 'confirmed').length;
+    const countCancelled = state.purchases.filter(p => p.status === 'cancelled').length;
+
+    const sumTotal = filteredPurchases.filter(p => p.status !== 'cancelled').reduce((s, p) => s + U.parsePrice(p.total), 0);
+    const sumOwed = filteredPurchases.filter(p => p.status !== 'cancelled').reduce((s, p) => s + Math.max(0, U.parsePrice(p.total) - U.parsePrice(p.paid)), 0);
+
+    const historyHtml = filteredPurchases.length === 0
+      ? `<div class="empty-state"><div class="empty-state-icon">🚚</div>រកមិនឃើញការបញ្ជាទិញដែលត្រូវគ្នាទេ</div>`
+      : filteredPurchases.map(p => {
+        const st = p.status || 'confirmed';
+        const stMeta = getOrderStatusMeta(st);
         const total = U.parsePrice(p.total);
         const paid = Math.min(total, U.parsePrice(p.paid));
         const bal = Math.max(0, total - paid);
-        const stBadge = bal <= 0
-          ? `<span class="badge badge-green">បង់លុយរួច</span>`
-          : (paid > 0 ? `<span class="badge badge-amber">បង់ខ្លះ (ជំពាក់ ${U.formatRiel(bal)})</span>` : `<span class="badge badge-red">ជំពាក់អ្នកផ្គត់ផ្គង់</span>`);
+        const payBadge = st === 'cancelled'
+          ? ''
+          : (bal <= 0
+            ? `<span class="badge badge-green">បង់លុយរួច</span>`
+            : (paid > 0 ? `<span class="badge badge-amber">បង់ខ្លះ (ជំពាក់ ${U.formatRiel(bal)})</span>` : `<span class="badge badge-red">ជំពាក់អ្នកផ្គត់ផ្គង់</span>`));
 
         return `
-          <div class="item-row-card">
+          <div class="item-row-card" style="${st === 'cancelled' ? 'opacity:0.65; background:#f8fafc;' : (st === 'pending' ? 'border-left:4px solid #d97706;' : 'border-left:4px solid var(--primary);')}">
             <div class="item-row-header">
               <div>
-                <div class="item-row-title">🥬 ${U.escapeHtml(p.vegName)} — ${U.formatQty(p.qty)} ${U.escapeHtml(p.unit)}</div>
+                <div class="item-row-title">
+                  🧾 ${U.escapeHtml(p.buyNo || p.id)} — ${U.escapeHtml(p.vegName)} (${U.formatQty(p.qty)} ${U.escapeHtml(p.unit)})
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:5px; margin:4px 0;">
+                  <span class="badge ${stMeta.cls}">${stMeta.label}</span>
+                  ${payBadge}
+                </div>
                 <div class="item-row-sub">
                   🤝 ${U.escapeHtml(p.supplierName || 'អ្នកផ្គត់ផ្គង់ទូទៅ')} • 📅 ${U.formatDateTime(p.date)}
-                  <br>ថ្លៃទិញ: ${U.formatRiel(p.unitCost)} / ${U.escapeHtml(p.unit)}
+                  <br>ថ្លៃទិញ: ${U.formatRiel(p.unitCost)} / ${U.escapeHtml(p.unit)}${p.note ? ` • 📝 ${U.escapeHtml(p.note)}` : ''}
                 </div>
               </div>
-              <div style="text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
-                <strong style="font-size:15px; color:var(--blue);">${U.formatRiel(total)}</strong>
-                ${stBadge}
+              <div style="text-align:right; flex-shrink:0;">
+                <strong style="font-size:15.5px; color:${st === 'cancelled' ? 'var(--text-light)' : 'var(--blue)'}; ${st === 'cancelled' ? 'text-decoration:line-through;' : ''}">${U.formatRiel(total)}</strong>
               </div>
             </div>
             <div class="item-row-actions">
-              ${bal > 0 ? `<button type="button" class="btn btn-xs btn-soft-green" data-pur-paid="${p.id}">✅ បញ្ជាក់បង់រួច</button>` : ''}
+              <button type="button" class="btn btn-xs btn-soft-blue" data-pur-receipt="${p.id}">🧾 Receipt</button>
+              ${st === 'pending' ? `<button type="button" class="btn btn-xs btn-primary" data-pur-confirm="${p.id}">✅ បញ្ជាក់ (Confirm)</button>` : ''}
+              ${st !== 'cancelled' ? `<button type="button" class="btn btn-xs btn-outline" data-pur-edit="${p.id}">✏️ កែសម្រួល</button>` : ''}
+              ${st !== 'cancelled' && bal > 0 ? `<button type="button" class="btn btn-xs btn-soft-green" data-pur-paid="${p.id}">💵 បង់រួច</button>` : ''}
+              ${st !== 'cancelled' ? `<button type="button" class="btn btn-xs btn-soft-amber" data-pur-cancel="${p.id}">🚫 បោះបង់</button>` : ''}
               <button type="button" class="btn btn-xs btn-soft-danger" data-pur-del="${p.id}">🗑️ លុប</button>
             </div>
           </div>
@@ -7478,11 +8094,12 @@ img {
 
     container.innerHTML = `
       <div class="module-header">
-        <h2 class="module-title">🚚 ទិញចូលស្តុក</h2>
+        <h2 class="module-title">🚚 ទិញចូល &amp; បញ្ជាទិញ (Buy Orders)</h2>
       </div>
 
+      <!-- Create New Buy Order Form -->
       <div class="card">
-        <div class="card-title">➕ កត់ត្រាការទិញបន្លែចូលស្តុក</div>
+        <div class="card-title">➕ បង្កើតការបញ្ជាទិញថ្មី (Create Buy Order)</div>
         <form id="pur-form" class="form-grid" novalidate>
           <div class="form-group autocomplete-wrap">
             <label class="form-label" for="pur-supplier">អ្នកបោះដុំ / អ្នកផ្គត់ផ្គង់ *</label>
@@ -7509,12 +8126,26 @@ img {
             </div>
           </div>
 
-          <div class="form-group">
-            <label class="form-label">ស្ថានភាពទូទាត់ប្រាក់</label>
-            <div class="toggle-group" style="width:100%;">
-              <button type="button" class="toggle-btn active" data-pur-status="paid" style="flex:1;">✅ បង់លុយរួច</button>
-              <button type="button" class="toggle-btn" data-pur-status="owed" style="flex:1;">📌 ជំពាក់អ្នកផ្គត់ផ្គង់</button>
+          <div class="form-grid form-grid-2">
+            <div class="form-group">
+              <label class="form-label">ស្ថានភាពបញ្ជាទិញ</label>
+              <div class="toggle-group" style="width:100%;">
+                <button type="button" class="toggle-btn active" data-buy-mode="confirmed" style="flex:1;">✅ បញ្ជាក់ &amp; បូកស្តុក</button>
+                <button type="button" class="toggle-btn" data-buy-mode="pending" style="flex:1;">⏳ រង់ចាំបញ្ជាក់</button>
+              </div>
             </div>
+            <div class="form-group">
+              <label class="form-label">ស្ថានភាពទូទាត់ប្រាក់</label>
+              <div class="toggle-group" style="width:100%;">
+                <button type="button" class="toggle-btn active" data-pur-status="paid" style="flex:1;">💵 បង់លុយរួច</button>
+                <button type="button" class="toggle-btn" data-pur-status="owed" style="flex:1;">📌 ជំពាក់គេ</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="pur-note">កំណត់ចំណាំ (ជាជម្រើស)</label>
+            <input id="pur-note" class="input" type="text" placeholder="ឧ. ដឹកជញ្ជូនម៉ោង 4 ទៀបភ្លឺ...">
           </div>
 
           <div class="cart-total-bar" style="background:var(--blue-soft); border-color:#bfdbfe; margin:4px 0;">
@@ -7523,30 +8154,74 @@ img {
           </div>
 
           <button type="submit" class="btn btn-blue btn-block" style="min-height:48px; font-size:15.5px;">
-            🚚 រក្សាទុកការទិញ &amp; បូកចូលស្តុក
+            🚚 រក្សាទុកការបញ្ជាទិញ
           </button>
         </form>
       </div>
 
+      <!-- List Orders: Summary + Search + Filter + List -->
       <div style="margin-top:16px;">
-        <h3 style="margin:0 0 10px; font-size:17px; font-weight:800;">📜 ប្រវត្តិទិញចូល (${state.purchases.length})</h3>
+        <h3 style="margin:0 0 10px; font-size:17px; font-weight:800;">📜 បញ្ជីការបញ្ជាទិញ (Buy List Orders — ${filteredPurchases.length}/${countAll})</h3>
+
+        <div class="price-strip" style="margin-bottom:10px;">
+          <div style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:8px; text-align:center;">
+            <div style="font-size:11.5px; color:var(--text-muted); font-weight:700;">ចំនួនប៊ីល</div>
+            <strong style="font-size:15px;">${filteredPurchases.length}</strong>
+          </div>
+          <div style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:8px; text-align:center;">
+            <div style="font-size:11.5px; color:var(--text-muted); font-weight:700;">សរុបទិញចូល</div>
+            <strong style="font-size:15px; color:var(--blue);">${U.formatRiel(sumTotal)}</strong>
+          </div>
+          <div style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:8px; text-align:center;">
+            <div style="font-size:11.5px; color:var(--text-muted); font-weight:700;">នៅជំពាក់</div>
+            <strong style="font-size:15px; color:${sumOwed > 0 ? 'var(--danger)' : 'var(--primary)'};">${U.formatRiel(sumOwed)}</strong>
+          </div>
+        </div>
+
+        <div class="card" style="padding:10px 12px; margin-bottom:10px;">
+          <div class="search-box" style="margin-bottom:8px;">
+            <input id="buy-search" type="search" class="input" value="${U.escapeHtml(buySearchQuery)}" placeholder="🔍 ស្វែងរកលេខ BUY, អ្នកបោះដុំ, ឈ្មោះបន្លែ...">
+          </div>
+
+          <div class="chip-row" style="margin-bottom:8px;">
+            <button type="button" class="chip ${buyStatusFilter === 'all' ? 'active' : ''}" data-buy-st="all">ទាំងអស់ <span class="chip-count">${countAll}</span></button>
+            <button type="button" class="chip ${buyStatusFilter === 'pending' ? 'active' : ''}" data-buy-st="pending">⏳ រង់ចាំ <span class="chip-count">${countPending}</span></button>
+            <button type="button" class="chip ${buyStatusFilter === 'confirmed' ? 'active' : ''}" data-buy-st="confirmed">✅ បញ្ជាក់ <span class="chip-count">${countConfirmed}</span></button>
+            <button type="button" class="chip ${buyStatusFilter === 'cancelled' ? 'active' : ''}" data-buy-st="cancelled">❌ បោះបង់ <span class="chip-count">${countCancelled}</span></button>
+          </div>
+
+          <div class="form-grid form-grid-2" style="gap:8px;">
+            <select id="buy-pay-filter" class="select" style="min-height:38px; font-size:13.5px;">
+              <option value="all" ${buyPayFilter === 'all' ? 'selected' : ''}>💵 ការទូទាត់ទាំងអស់</option>
+              <option value="paid" ${buyPayFilter === 'paid' ? 'selected' : ''}>✅ បង់លុយរួច</option>
+              <option value="owed" ${buyPayFilter === 'owed' ? 'selected' : ''}>📌 ជំពាក់អ្នកផ្គត់ផ្គង់</option>
+            </select>
+            <div class="input-row">
+              <input id="buy-date-filter" type="date" class="input" value="${U.escapeHtml(buyDateFilter)}" style="min-height:38px; font-size:13.5px; padding:4px 8px;">
+              ${buyDateFilter ? `<button id="buy-clear-date" type="button" class="btn btn-xs btn-outline">✕</button>` : ''}
+            </div>
+          </div>
+        </div>
+
         <div>${historyHtml}</div>
       </div>
     `;
 
-    let payStatus = 'paid'; // 'paid' | 'owed'
+    let buyOrderMode = 'confirmed'; // 'confirmed' | 'pending'
+    let payStatus = 'paid';         // 'paid' | 'owed'
 
     const supInput = container.querySelector('#pur-supplier');
     const supSuggest = container.querySelector('#pur-sup-suggest');
     const vegSelect = container.querySelector('#pur-veg');
     const qtyInput = container.querySelector('#pur-qty');
     const costInput = container.querySelector('#pur-cost');
+    const noteInput = container.querySelector('#pur-note');
     const totalPreview = container.querySelector('#pur-total-preview');
 
     function updateTotal() {
-      const q = U.parseQty(qtyInput.value);
-      const c = U.parsePrice(costInput.value);
-      totalPreview.textContent = U.formatRiel(Math.round(q * c));
+      const qVal = U.parseQty(qtyInput.value);
+      const cVal = U.parsePrice(costInput.value);
+      totalPreview.textContent = U.formatRiel(Math.round(qVal * cVal));
     }
 
     qtyInput.addEventListener('input', updateTotal);
@@ -7563,13 +8238,10 @@ img {
       }
     });
 
-    // Shortcut "+ បន្ថែមបន្លែថ្មី" next to product selector
     container.querySelector('#pur-add-veg-btn').addEventListener('click', () => {
       supplierInputVal = supInput.value;
       window.VeggieApp.Modules.inventory.openVegetableModal(null, createdVeg => {
-        if (createdVeg && createdVeg.id) {
-          selectedVegId = createdVeg.id;
-        }
+        if (createdVeg && createdVeg.id) selectedVegId = createdVeg.id;
         render(container);
       });
     });
@@ -7614,6 +8286,15 @@ img {
     });
     supInput.addEventListener('blur', () => setTimeout(() => supSuggest.classList.add('hidden'), 180));
 
+    // Order Mode toggle (Confirmed vs Pending)
+    container.querySelectorAll('[data-buy-mode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        buyOrderMode = btn.getAttribute('data-buy-mode');
+        container.querySelectorAll('[data-buy-mode]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
     // Payment Status toggle
     container.querySelectorAll('[data-pur-status]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -7623,7 +8304,7 @@ img {
       });
     });
 
-    // Submit purchase
+    // Submit Create New Buy Order
     container.querySelector('#pur-form').addEventListener('submit', async e => {
       e.preventDefault();
       const supName = supInput.value.trim() || 'អ្នកផ្គត់ផ្គង់ទូទៅ';
@@ -7644,11 +8325,12 @@ img {
       const total = Math.round(qty * unitCost);
       const paid = payStatus === 'paid' ? total : 0;
 
-      // Auto-add quantity to stock & update purchase cost
-      veg.stock = U.roundQty(veg.stock + qty);
-      if (unitCost > 0) veg.purchaseCost = unitCost;
+      // Only add to stock immediately if order mode is 'confirmed'
+      if (buyOrderMode === 'confirmed') {
+        veg.stock = U.roundQty(veg.stock + qty);
+        if (unitCost > 0) veg.purchaseCost = unitCost;
+      }
 
-      // Auto-save new supplier if typed & not already in suppliers list
       if (supInput.value.trim()) {
         const exists = state.suppliers.some(s => s.name.trim().toLowerCase() === supName.toLowerCase());
         if (!exists) {
@@ -7656,8 +8338,10 @@ img {
         }
       }
 
-      state.purchases.unshift({
+      const newBuy = {
         id: U.uid('pur'),
+        buyNo: generateBuyOrderNo(state.purchases),
+        status: buyOrderMode,
         date: Date.now(),
         supplierName: supName,
         vegId: veg.id,
@@ -7667,16 +8351,77 @@ img {
         unitCost,
         total,
         paid,
+        note: noteInput.value.trim(),
         payments: paid > 0 ? [{ amount: paid, date: Date.now(), note: 'បង់ពេលទិញចូល' }] : []
-      });
+      };
 
+      state.purchases.unshift(newBuy);
       await S.saveState();
       supplierInputVal = '';
-      U.showToast(`បានបូកស្តុក ${veg.name} +${U.formatQty(qty)} ${veg.unit} រួចរាល់!`, 'success');
+      U.showToast(
+        buyOrderMode === 'confirmed'
+          ? `✅ បានបញ្ជាក់ការទិញ ${newBuy.buyNo} និងបូកស្តុក +${U.formatQty(qty)} ${veg.unit}!`
+          : `⏳ បានបង្កើតការបញ្ជាទិញ ${newBuy.buyNo} (រង់ចាំបញ្ជាក់)`,
+        'success'
+      );
       render(container);
     });
 
-    // History actions
+    // Search & Filters on List Orders
+    const buySearchInp = container.querySelector('#buy-search');
+    buySearchInp.addEventListener('input', () => {
+      buySearchQuery = buySearchInp.value;
+      const pos = buySearchInp.selectionStart;
+      render(container);
+      const next = container.querySelector('#buy-search');
+      if (next) {
+        next.focus();
+        try { next.setSelectionRange(pos, pos); } catch (_) {}
+      }
+    });
+
+    container.querySelectorAll('[data-buy-st]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        buyStatusFilter = btn.getAttribute('data-buy-st');
+        render(container);
+      });
+    });
+
+    container.querySelector('#buy-pay-filter').addEventListener('change', e => {
+      buyPayFilter = e.target.value;
+      render(container);
+    });
+
+    container.querySelector('#buy-date-filter').addEventListener('change', e => {
+      buyDateFilter = e.target.value;
+      render(container);
+    });
+
+    const clearDateBtn = container.querySelector('#buy-clear-date');
+    if (clearDateBtn) {
+      clearDateBtn.addEventListener('click', () => {
+        buyDateFilter = '';
+        render(container);
+      });
+    }
+
+    // Order Row Actions
+    container.querySelectorAll('[data-pur-receipt]').forEach(btn => {
+      btn.addEventListener('click', () => openBuyReceiptModal(btn.getAttribute('data-pur-receipt')));
+    });
+
+    container.querySelectorAll('[data-pur-confirm]').forEach(btn => {
+      btn.addEventListener('click', () => confirmBuyOrder(btn.getAttribute('data-pur-confirm')));
+    });
+
+    container.querySelectorAll('[data-pur-edit]').forEach(btn => {
+      btn.addEventListener('click', () => openEditBuyModal(btn.getAttribute('data-pur-edit')));
+    });
+
+    container.querySelectorAll('[data-pur-cancel]').forEach(btn => {
+      btn.addEventListener('click', () => cancelBuyOrder(btn.getAttribute('data-pur-cancel')));
+    });
+
     container.querySelectorAll('[data-pur-paid]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const p = state.purchases.find(x => x.id === btn.getAttribute('data-pur-paid'));
@@ -7695,21 +8440,33 @@ img {
       btn.addEventListener('click', async () => {
         const p = state.purchases.find(x => x.id === btn.getAttribute('data-pur-del'));
         if (!p) return;
-        if (!confirm(`តើអ្នកចង់លុបកំណត់ត្រាទិញ "${p.vegName}" (${U.formatQty(p.qty)} ${p.unit}) ហើយដកស្តុកវិញមែនទេ?`)) return;
-        const veg = state.vegetables.find(v => v.id === p.vegId);
-        if (veg) {
-          veg.stock = Math.max(0, U.roundQty(veg.stock - U.roundQty(p.qty)));
+        const wasConfirmed = (p.status || 'confirmed') === 'confirmed';
+        const ok = await U.confirmModal({
+          title: '🗑️ លុបការបញ្ជាទិញ',
+          message: wasConfirmed
+            ? `តើអ្នកចង់លុប "${p.buyNo || p.vegName}" (${U.formatQty(p.qty)} ${p.unit}) ហើយដកស្តុកវិញមែនទេ?`
+            : `តើអ្នកចង់លុប "${p.buyNo || p.vegName}" ចេញពីបញ្ជីមែនទេ?`,
+          confirmText: '🗑️ លុបចេញ',
+          danger: true
+        });
+        if (!ok) return;
+
+        if (wasConfirmed) {
+          const veg = state.vegetables.find(v => v.id === p.vegId);
+          if (veg) {
+            veg.stock = Math.max(0, U.roundQty(veg.stock - U.roundQty(p.qty)));
+          }
         }
         state.purchases = state.purchases.filter(x => x.id !== p.id);
         await S.saveState();
-        U.showToast('បានលុបកំណត់ត្រាទិញចូលរួចរាល់', 'success');
+        U.showToast('បានលុបការបញ្ជាទិញរួចរាល់', 'success');
         render(container);
       });
     });
   }
 
   window.VeggieApp.Modules = window.VeggieApp.Modules || {};
-  window.VeggieApp.Modules.purchases = { render };
+  window.VeggieApp.Modules.purchases = { render, openBuyReceiptModal };
 })();
 
 
@@ -7819,7 +8576,7 @@ img {
     const m = S.getMetrics(state);
 
     const receivablesList = state.sales.filter(s => U.parsePrice(s.total) - U.parsePrice(s.paid) > 0);
-    const payablesList = state.purchases.filter(p => U.parsePrice(p.total) - U.parsePrice(p.paid) > 0);
+    const payablesList = state.purchases.filter(p => p.status !== 'cancelled' && (U.parsePrice(p.total) - U.parsePrice(p.paid) > 0));
 
     const recHtml = receivablesList.length === 0
       ? `<div class="empty-state" style="padding:20px;"><div class="empty-state-icon">🎉</div>គ្មានអតិថិជនជំពាក់ទេ!</div>`
