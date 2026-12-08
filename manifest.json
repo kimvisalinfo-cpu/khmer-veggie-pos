@@ -1,0 +1,10 @@
+{
+  "name": "ប្រព័ន្ធគ្រប់គ្រងបន្លែ បោះដុំ & លក់រាយ",
+  "short_name": "គ្រប់គ្រងបន្លែ",
+  "description": "ប្រព័ន្ធគ្រប់គ្រងអាជីវកម្មបន្លែ បោះដុំ និង លក់រាយ 100% Offline",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f2f6f3",
+  "theme_color": "#15803d",
+  "orientation": "portrait-primary"
+}
